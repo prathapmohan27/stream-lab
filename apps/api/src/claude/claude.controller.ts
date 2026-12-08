@@ -1,0 +1,87 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+} from '@nestjs/common';
+import Anthropic from '@anthropic-ai/sdk';
+import { ClaudeService } from './claude.service.js';
+
+class ChatDto {
+  messages!: Anthropic.MessageParam[];
+  system?: string;
+}
+
+class StartConversationDto {
+  system?: string;
+}
+
+class SendMessageDto {
+  text!: string;
+}
+
+@Controller('claude')
+export class ClaudeController {
+  constructor(private readonly claude: ClaudeService) {}
+
+  /** Stateless: the caller sends the whole history. */
+  @Post('chat')
+  async chat(@Body() body: ChatDto): Promise<{ reply: string }> {
+    return { reply: await this.claude.chat(body.messages, body.system) };
+  }
+
+  /** Stateless, streamed: the reply's text is sent as plain text as Claude writes it. */
+  @Post('chat/stream')
+  @HttpCode(200)
+  chatStream(@Body() body: ChatDto): AsyncGenerator<string> {
+    if (!Array.isArray(body?.messages) || body.messages.length === 0) {
+      throw new BadRequestException('messages must be a non-empty array');
+    }
+    return this.claude.chatStream(body.messages, body.system);
+  }
+
+  /** Starts a conversation whose history the server keeps. */
+  @Post('conversations')
+  startConversation(@Body() body?: StartConversationDto): { id: string } {
+    const system = body?.system;
+    if (system !== undefined && typeof system !== 'string') {
+      throw new BadRequestException('system must be a string');
+    }
+    return { id: this.claude.startConversation(system) };
+  }
+
+  @Post('conversations/:id/messages')
+  async sendMessage(
+    @Param('id') id: string,
+    @Body() body: SendMessageDto,
+  ): Promise<{ reply: string }> {
+    if (typeof body?.text !== 'string' || body.text.trim() === '') {
+      throw new BadRequestException('text must be a non-empty string');
+    }
+    return { reply: await this.claude.sendMessage(id, body.text) };
+  }
+
+  /** Streamed: the reply's text is sent as plain text as Claude writes it. */
+  @Post('conversations/:id/messages/stream')
+  @HttpCode(200)
+  sendMessageStream(
+    @Param('id') id: string,
+    @Body() body: SendMessageDto,
+  ): AsyncGenerator<string> {
+    if (typeof body?.text !== 'string' || body.text.trim() === '') {
+      throw new BadRequestException('text must be a non-empty string');
+    }
+    return this.claude.sendMessageStream(id, body.text);
+  }
+
+  @Get('conversations/:id')
+  getConversation(@Param('id') id: string): {
+    system?: string;
+    messages: Anthropic.MessageParam[];
+  } {
+    return this.claude.getConversation(id);
+  }
+}

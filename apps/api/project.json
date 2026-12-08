@@ -1,51 +1,37 @@
 {
   "name": "api",
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "sourceRoot": "apps/api/src",
   "projectType": "application",
+  "sourceRoot": "apps/api/src",
   "tags": ["scope:api"],
-  "release": {
-    "docker": {
-      "repositoryName": "org/angular-template-api"
-    }
-  },
+  "//": "The backend keeps its own package.json and node_modules (Nest CLI, Vitest 4, oxlint), so each target runs its npm script in apps/api.",
   "targets": {
-    "prune-lockfile": {
-      "dependsOn": ["build"],
+    "build": {
+      "executor": "nx:run-commands",
+      "options": { "command": "npm run build", "cwd": "apps/api" },
+      "outputs": ["{projectRoot}/dist"],
       "cache": true,
-      "executor": "@nx/js:prune-lockfile",
-      "outputs": [
-        "{workspaceRoot}/apps/api/dist/package.json",
-        "{workspaceRoot}/apps/api/dist/package-lock.json"
-      ],
-      "options": {
-        "buildTarget": "build"
-      }
-    },
-    "copy-workspace-modules": {
-      "dependsOn": ["build"],
-      "cache": true,
-      "outputs": ["{workspaceRoot}/apps/api/dist/workspace_modules"],
-      "executor": "@nx/js:copy-workspace-modules",
-      "options": {
-        "buildTarget": "build"
-      }
-    },
-    "prune": {
-      "dependsOn": ["prune-lockfile", "copy-workspace-modules"],
-      "executor": "nx:noop"
+      "inputs": ["{projectRoot}/src/**/*", "{projectRoot}/tsconfig*.json", "{projectRoot}/package.json"]
     },
     "serve": {
+      "executor": "nx:run-commands",
       "continuous": true,
-      "dependsOn": ["^build"]
+      "options": { "command": "npm run start:dev", "cwd": "apps/api" }
     },
     "test": {
-      "options": {
-        "passWithNoTests": true
-      }
+      "executor": "nx:run-commands",
+      "options": { "command": "npm test", "cwd": "apps/api" },
+      "cache": true,
+      "inputs": ["{projectRoot}/src/**/*", "{projectRoot}/vitest.config.ts"]
     },
-    "docker:build": {
-      "dependsOn": ["build", "prune"]
+    "e2e": {
+      "executor": "nx:run-commands",
+      "options": { "command": "npm run test:e2e", "cwd": "apps/api" }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": { "command": "npm run lint", "cwd": "apps/api" },
+      "cache": true
     }
   }
 }

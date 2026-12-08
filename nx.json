@@ -1,7 +1,10 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "namedInputs": {
-    "default": ["{projectRoot}/**/*", "sharedGlobals"],
+    "default": [
+      "{projectRoot}/**/*",
+      "sharedGlobals"
+    ],
     "production": [
       "default",
       "!{projectRoot}/.eslintrc.json",
@@ -17,15 +20,13 @@
   "targetDefaults": {
     "@angular/build:application": {
       "cache": true,
-      "dependsOn": ["^build"],
-      "inputs": ["production", "^production"]
-    }
-  },
-  "release": {
-    "projects": ["api"],
-    "projectsRelationship": "independent",
-    "docker": {
-      "skipVersionActions": true
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "production",
+        "^production"
+      ]
     }
   },
   "plugins": [
@@ -33,7 +34,10 @@
       "plugin": "@nx/playwright/plugin",
       "options": {
         "targetName": "e2e"
-      }
+      },
+      "exclude": [
+        "apps/api/**/*"
+      ]
     },
     {
       "plugin": "@nx/eslint/plugin",
@@ -46,7 +50,10 @@
       "options": {
         "buildTarget": "docker:build",
         "runTarget": "docker:run"
-      }
+      },
+      "exclude": [
+        "apps/api/**/*"
+      ]
     },
     {
       "plugin": "@nx/js/typescript",
@@ -54,7 +61,10 @@
         "typecheck": {
           "targetName": "typecheck"
         }
-      }
+      },
+      "exclude": [
+        "apps/api/**/*"
+      ]
     },
     {
       "plugin": "@nx/vite/plugin",
@@ -67,19 +77,28 @@
         "typecheckTargetName": "typecheck",
         "buildDepsTargetName": "build-deps",
         "watchDepsTargetName": "watch-deps"
-      }
+      },
+      "exclude": [
+        "apps/api/**/*"
+      ]
     },
     {
       "plugin": "@nx/vitest",
       "options": {
         "testTargetName": "test"
-      }
+      },
+      "exclude": [
+        "apps/api/**/*"
+      ]
     },
     {
       "plugin": "@nx/rolldown/plugin",
       "options": {
         "buildTargetName": "build"
-      }
+      },
+      "exclude": [
+        "apps/api/**/*"
+      ]
     },
     "@nx/js/tsx"
   ],
