@@ -10,6 +10,11 @@
   "enabledPlugins": {
     "nx@nx-claude-plugins": true
   },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
   "sandbox": {
     "network": {
       "allowedDomains": ["www.google-analytics.com"]
