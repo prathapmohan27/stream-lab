@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ChatMessage, ClaudeApi, StreamEnd } from '../claude-api';
 
-const DATASET_PROMPT = `Generate an evaluation dataset for a prompt evaluation. The dataset will be used to evaluate prompts that generate js, JSON, or Regex specifically for AWS-related tasks. Generate an array of JSON objects, each representing task that requires Python, JSON, or a Regex to complete.
+const DATASET_PROMPT = `Generate an evaluation dataset for a prompt evaluation. The dataset will be used to evaluate prompts that generate js, JSON, or Regex specifically for AWS-related tasks. Generate an array of JSON objects, each representing task that requires js, JSON, or a Regex to complete.
 
 Example output:
 \`\`\`json
@@ -13,7 +13,7 @@ Example output:
 ]
 \`\`\`
 
-* Focus on tasks that can be solved by writing a single Python function, a single JSON object, or a single regex
+* Focus on tasks that can be solved by writing a single js function, a single JSON object, or a single regex
 * Focus on tasks that do not require writing much code
 
 Please generate 3 objects.`;
@@ -46,9 +46,10 @@ export interface EvalResult {
     <h2>Generate an eval dataset</h2>
     <p class="hint">
       Sends the prompt below as the user message, then an assistant message
-      <code>{{ prefill }}</code> (a <em>prefill</em>: Claude continues from it), with
-      <code>stop_sequences: {{ stopLabel }}</code>. Claude writes only the JSON and stops at the
-      closing fence, which is not included in the reply.
+      <code>{{ prefill }}</code> (a <em>prefill</em>: Claude continues from it),
+      with <code>stop_sequences: {{ stopLabel }}</code
+      >. Claude writes only the JSON and stops at the closing fence, which is
+      not included in the reply.
     </p>
     <textarea
       rows="10"
@@ -56,8 +57,15 @@ export interface EvalResult {
       (input)="prompt.set($any($event.target).value)"
     ></textarea>
     <div class="row">
-      <button type="button" [disabled]="running()" (click)="generate()">Generate dataset</button>
-      <button type="button" class="secondary" [disabled]="!running()" (click)="abort?.abort()">
+      <button type="button" [disabled]="running()" (click)="generate()">
+        Generate dataset
+      </button>
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="!running()"
+        (click)="abort?.abort()"
+      >
         Stop
       </button>
       <span class="badge">{{ status() }}</span>
@@ -78,12 +86,16 @@ export interface EvalResult {
 
       <h3>Run the eval</h3>
       <p class="hint">
-        <code>runEval</code> sends each task through <code>runPrompt</code> (the task wrapped in
-        "Please solve the following task:"), one after another. Grading is a TODO: every result
-        scores 10 for now.
+        <code>runEval</code> sends each task through <code>runPrompt</code> (the
+        task wrapped in "Please solve the following task:"), one after another.
+        Grading is a TODO: every result scores 10 for now.
       </p>
       <div class="row">
-        <button type="button" [disabled]="running() || evalRunning()" (click)="startEval(tasks)">
+        <button
+          type="button"
+          [disabled]="running() || evalRunning()"
+          (click)="startEval(tasks)"
+        >
           Run eval
         </button>
         <span class="badge">{{ evalStatus() }}</span>
@@ -94,7 +106,8 @@ export interface EvalResult {
       @for (result of results(); track $index) {
         <details class="result">
           <summary>
-            <span class="badge">{{ result.score }}</span> {{ result.test_case.task }}
+            <span class="badge">{{ result.score }}</span>
+            {{ result.test_case.task }}
           </summary>
           <pre class="raw">{{ result.output }}</pre>
         </details>
@@ -102,11 +115,27 @@ export interface EvalResult {
     }
   `,
   styles: `
-    textarea { width: 100%; font-family: monospace; font-size: 12px; }
-    .raw { white-space: pre-wrap; min-height: 60px; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
-    .error { color: var(--error, #c00); }
-    .result { margin: 6px 0; }
-    .result summary { cursor: pointer; }
+    textarea {
+      width: 100%;
+      font-family: monospace;
+      font-size: 12px;
+    }
+    .raw {
+      white-space: pre-wrap;
+      min-height: 60px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .error {
+      color: var(--error, #c00);
+    }
+    .result {
+      margin: 6px 0;
+    }
+    .result summary {
+      cursor: pointer;
+    }
   `,
 })
 export class DatasetPanel {
@@ -119,17 +148,21 @@ export class DatasetPanel {
   protected readonly prompt = signal(DATASET_PROMPT);
   protected readonly raw = signal('');
   protected readonly running = signal(false);
-  protected readonly status = signal<'idle' | 'streaming' | StreamEnd | 'error'>('idle');
+  protected readonly status = signal<
+    'idle' | 'streaming' | StreamEnd | 'error'
+  >('idle');
 
   /** Parsed only once the reply is complete, like json.loads(text). */
-  protected readonly parsed = computed<{ tasks?: TestCase[]; error?: string }>(() => {
-    if (this.status() !== 'complete') return {};
-    try {
-      return { tasks: JSON.parse(this.raw()) };
-    } catch (error) {
-      return { error: String(error) };
-    }
-  });
+  protected readonly parsed = computed<{ tasks?: TestCase[]; error?: string }>(
+    () => {
+      if (this.status() !== 'complete') return {};
+      try {
+        return { tasks: JSON.parse(this.raw()) };
+      } catch (error) {
+        return { error: String(error) };
+      }
+    },
+  );
 
   protected async generate(): Promise<void> {
     const messages: ChatMessage[] = [
