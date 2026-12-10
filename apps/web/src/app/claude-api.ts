@@ -60,12 +60,17 @@ export class ClaudeApi {
   }
 
   /** POST /claude/chat: stateless and not streamed; resolves with the whole reply. */
-  async chat(messages: ChatMessage[], system?: string): Promise<string> {
+  async chat(
+    messages: ChatMessage[],
+    system?: string,
+    stopSequences?: string[],
+  ): Promise<string> {
     const body = await this.send(
-      this.http.post<{ reply: string }>(
-        '/claude/chat',
-        system ? { messages, system } : { messages },
-      ),
+      this.http.post<{ reply: string }>('/claude/chat', {
+        messages,
+        ...(system ? { system } : {}),
+        ...(stopSequences?.length ? { stop_sequences: stopSequences } : {}),
+      }),
     );
     return body.reply;
   }
