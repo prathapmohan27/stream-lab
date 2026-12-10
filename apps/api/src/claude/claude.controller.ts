@@ -13,6 +13,7 @@ import { ClaudeService } from './claude.service.js';
 class ChatDto {
   messages!: Anthropic.MessageParam[];
   system?: string;
+  stop_sequences?: string[];
 }
 
 class StartConversationDto {
@@ -30,7 +31,13 @@ export class ClaudeController {
   /** Stateless: the caller sends the whole history. */
   @Post('chat')
   async chat(@Body() body: ChatDto): Promise<{ reply: string }> {
-    return { reply: await this.claude.chat(body.messages, body.system) };
+    return {
+      reply: await this.claude.chat(
+        body.messages,
+        body.system,
+        stopSequences(body),
+      ),
+    };
   }
 
   /** Stateless, streamed: the reply's text is sent as plain text as Claude writes it. */
@@ -40,7 +47,11 @@ export class ClaudeController {
     if (!Array.isArray(body?.messages) || body.messages.length === 0) {
       throw new BadRequestException('messages must be a non-empty array');
     }
-    return this.claude.chatStream(body.messages, body.system);
+    return this.claude.chatStream(
+      body.messages,
+      body.system,
+      stopSequences(body),
+    );
   }
 
   /** Starts a conversation whose history the server keeps. */
@@ -84,4 +95,13 @@ export class ClaudeController {
   } {
     return this.claude.getConversation(id);
   }
+}
+
+function stopSequences(body: ChatDto | undefined): string[] | undefined {
+  const value = body?.stop_sequences;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.every((s) => typeof s === 'string')) {
+    throw new BadRequestException('stop_sequences must be an array of strings');
+  }
+  return value;
 }

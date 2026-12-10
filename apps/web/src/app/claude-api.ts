@@ -64,16 +64,31 @@ export class ClaudeApi {
     );
   }
 
+  /** POST /claude/chat: stateless and not streamed; resolves with the whole reply. */
+  async chat(messages: ChatMessage[], system?: string): Promise<string> {
+    const body = await this.json<{ reply: string }>('/claude/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(system ? { messages, system } : { messages }),
+    });
+    return body.reply;
+  }
+
   /** Stateless: we send the whole history (and system prompt) ourselves. */
   streamStateless(
     messages: ChatMessage[],
     system: string | undefined,
     onChunk: (text: string) => void,
     signal: AbortSignal,
+    stopSequences?: string[],
   ): Promise<StreamEnd> {
     return this.stream(
       '/claude/chat/stream',
-      system ? { messages, system } : { messages },
+      {
+        messages,
+        ...(system ? { system } : {}),
+        ...(stopSequences?.length ? { stop_sequences: stopSequences } : {}),
+      },
       onChunk,
       signal,
     );

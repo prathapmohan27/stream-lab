@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { ChatPanel } from './panels/chat-panel';
+import { DatasetPanel } from './panels/dataset-panel';
 import { HowItWorks } from './panels/how-it-works';
 import { RequestInspector } from './panels/request-inspector';
 import { StreamTimeline } from './panels/stream-timeline';
@@ -7,7 +8,7 @@ import { SystemPromptPanel } from './panels/system-prompt-panel';
 
 @Component({
   selector: 'lab-root',
-  imports: [ChatPanel, HowItWorks, RequestInspector, StreamTimeline, SystemPromptPanel],
+  imports: [ChatPanel, DatasetPanel, HowItWorks, RequestInspector, StreamTimeline, SystemPromptPanel],
   template: `
     <header>
       <h1>Stream Lab</h1>
@@ -21,6 +22,7 @@ import { SystemPromptPanel } from './panels/system-prompt-panel';
       <lab-chat-panel class="panel" />
       <lab-request-inspector class="panel" />
       <lab-stream-timeline class="panel" />
+      <lab-dataset-panel class="panel wide" />
       <lab-how-it-works class="panel wide" />
     </main>
   `,

@@ -85,9 +85,10 @@ export class ClaudeService {
   async chat(
     messages: Anthropic.MessageParam[],
     system?: string,
+    stopSequences?: string[],
   ): Promise<string> {
     const response = await this.client.beta.messages.create(
-      this.params(messages, system),
+      this.params(messages, system, stopSequences),
     );
     assertNotRefused(response);
 
@@ -104,9 +105,10 @@ export class ClaudeService {
   async *chatStream(
     messages: Anthropic.MessageParam[],
     system?: string,
+    stopSequences?: string[],
   ): AsyncGenerator<string> {
     const stream = this.client.beta.messages.stream(
-      this.params(messages, system),
+      this.params(messages, system, stopSequences),
     );
     let finished = false;
     try {
@@ -127,12 +129,18 @@ export class ClaudeService {
     }
   }
 
-  private params(messages: Anthropic.MessageParam[], system?: string) {
+  private params(
+    messages: Anthropic.MessageParam[],
+    system?: string,
+    stopSequences?: string[],
+  ) {
     return {
       model: MODEL,
       max_tokens: 1000,
       system: system || this.defaultSystem,
       messages,
+      // Claude stops as soon as it writes any of these; left out of the request when unset.
+      stop_sequences: stopSequences?.length ? stopSequences : undefined,
       // If Claude's safety classifiers decline, the API retries on a fallback model.
       // betas: ['server-side-fallback-2026-07-01'],
       // fallbacks: 'default',
