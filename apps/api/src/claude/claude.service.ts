@@ -99,6 +99,28 @@ export class ClaudeService {
   }
 
   /**
+   * Stateless, with tools: returns Claude's whole reply, every content block
+   * included (text, tool_use), so the caller can keep it in the history as is
+   * and act on the tool calls.
+   */
+  async createMessage(
+    messages: Anthropic.MessageParam[],
+    tools: Anthropic.Tool[],
+    system?: string,
+  ): Promise<{
+    content: Anthropic.Beta.BetaContentBlock[];
+    stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
+  }> {
+    const response = await this.client.beta.messages.create({
+      ...this.params(messages, system),
+      // Left out when empty: the API rejects `tools: []` for nothing.
+      tools: tools.length ? tools : undefined,
+    });
+    assertNotRefused(response);
+    return { content: response.content, stop_reason: response.stop_reason };
+  }
+
+  /**
    * Yields the answer's text as Claude writes it. Stopping the generator early
    * (e.g. the client disconnected) aborts the request to the API.
    */

@@ -6,10 +6,11 @@ import { PromptEngineeringPanel } from './panels/prompt-engineering-panel';
 import { RequestInspector } from './panels/request-inspector';
 import { StreamTimeline } from './panels/stream-timeline';
 import { SystemPromptPanel } from './panels/system-prompt-panel';
+import { ToolFunctionsPanel } from './panels/tool-functions-panel';
 
 @Component({
   selector: 'lab-root',
-  imports: [ChatPanel, DatasetPanel, HowItWorks, PromptEngineeringPanel, RequestInspector, StreamTimeline, SystemPromptPanel],
+  imports: [ChatPanel, DatasetPanel, HowItWorks, PromptEngineeringPanel, RequestInspector, StreamTimeline, SystemPromptPanel, ToolFunctionsPanel],
   template: `
     <header>
       <h1>Stream Lab</h1>
@@ -25,6 +26,7 @@ import { SystemPromptPanel } from './panels/system-prompt-panel';
       <lab-stream-timeline class="panel" />
       <lab-dataset-panel class="panel wide" />
       <lab-prompt-engineering-panel class="panel wide" />
+      <lab-tool-functions-panel class="panel wide" />
       <lab-how-it-works class="panel wide" />
     </main>
   `,

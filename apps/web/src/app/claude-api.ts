@@ -5,11 +5,45 @@ import {
 } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
+import { ToolSchema } from './tool-functions';
 
 /** One turn of the conversation, as the backend stores it. */
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+}
+
+/** A block of Claude's reply. With tools there can be several per message. */
+export type ContentBlock =
+  | { type: 'text'; text: string }
+  | {
+      type: 'tool_use';
+      /** Tracks this call: the tool's result is sent back under the same id. */
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+    }
+  | {
+      type: 'tool_result';
+      /** The id of the tool_use block this answers. */
+      tool_use_id: string;
+      /** The tool's output, as a string. */
+      content: string;
+      /** True when the tool failed; content then holds the error message. */
+      is_error: boolean;
+    };
+
+/** A message whose content may be a list of blocks, as the API takes it. */
+export interface ApiMessage {
+  role: 'user' | 'assistant';
+  content: string | ContentBlock[];
+}
+
+/** Claude's whole reply from POST /claude/messages. */
+export interface MessageResponse {
+  content: ContentBlock[];
+  /** 'tool_use' when Claude stopped to wait for a tool's result. */
+  stop_reason: string | null;
 }
 
 export interface Conversation {
@@ -73,6 +107,21 @@ export class ClaudeApi {
       }),
     );
     return body.reply;
+  }
+
+  /** POST /claude/messages: stateless, with tools; resolves with every content block. */
+  createMessage(
+    messages: ApiMessage[],
+    tools: ToolSchema[],
+    system?: string,
+  ): Promise<MessageResponse> {
+    return this.send(
+      this.http.post<MessageResponse>('/claude/messages', {
+        messages,
+        tools,
+        ...(system ? { system } : {}),
+      }),
+    );
   }
 
   /** Sends one message to a server-side conversation and streams the reply. */

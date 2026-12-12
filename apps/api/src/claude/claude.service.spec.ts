@@ -169,3 +169,47 @@ describe('ClaudeService streaming', () => {
     expect(service.getConversation(id).messages).toEqual([]);
   });
 });
+
+describe('ClaudeService tools', () => {
+  let service: ClaudeService;
+  let create: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    service = new ClaudeService(
+      new ConfigService({ ANTHROPIC_API_KEY: 'test' }),
+    );
+    create = vi.fn();
+    (service as any).client = { beta: { messages: { create } } };
+  });
+
+  const schema = {
+    name: 'get_current_datetime',
+    description: 'Returns the current date and time.',
+    input_schema: { type: 'object' as const, properties: {}, required: [] },
+  };
+
+  it('passes the tools and returns every content block', async () => {
+    const content = [
+      { type: 'text', text: 'Let me check the time.' },
+      {
+        type: 'tool_use',
+        id: 'toolu_1',
+        name: 'get_current_datetime',
+        input: { date_format: '%H:%M:%S' },
+      },
+    ];
+    create.mockResolvedValueOnce({ stop_reason: 'tool_use', content });
+
+    const messages = [{ role: 'user' as const, content: 'What time is it?' }];
+    const result = await service.createMessage(messages, [schema]);
+
+    expect(create.mock.calls[0][0].tools).toEqual([schema]);
+    expect(result).toEqual({ content, stop_reason: 'tool_use' });
+  });
+
+  it('leaves tools out of the request when there are none', async () => {
+    create.mockResolvedValueOnce(reply('Hi'));
+    await service.createMessage([{ role: 'user', content: 'Hi' }], []);
+    expect(create.mock.calls[0][0].tools).toBeUndefined();
+  });
+});

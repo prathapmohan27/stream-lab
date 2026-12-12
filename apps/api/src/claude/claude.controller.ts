@@ -16,6 +16,12 @@ class ChatDto {
   stop_sequences?: string[];
 }
 
+class CreateMessageDto {
+  messages!: Anthropic.MessageParam[];
+  tools?: Anthropic.Tool[];
+  system?: string;
+}
+
 class StartConversationDto {
   system?: string;
 }
@@ -38,6 +44,23 @@ export class ClaudeController {
         stopSequences(body),
       ),
     };
+  }
+
+  /**
+   * Stateless, with tools: replies with Claude's content blocks as they are
+   * (text and tool_use) and the stop reason, instead of just the text.
+   */
+  @Post('messages')
+  @HttpCode(200)
+  async createMessage(@Body() body: CreateMessageDto) {
+    if (!Array.isArray(body?.messages) || body.messages.length === 0) {
+      throw new BadRequestException('messages must be a non-empty array');
+    }
+    const tools = body.tools ?? [];
+    if (!Array.isArray(tools)) {
+      throw new BadRequestException('tools must be an array');
+    }
+    return this.claude.createMessage(body.messages, tools, body.system);
   }
 
   /** Stateless, streamed: the reply's text is sent as plain text as Claude writes it. */
