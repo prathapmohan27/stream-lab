@@ -6,6 +6,7 @@ import { PAGES, PagePath } from './app.routes';
 import { ChatPanel } from './panels/chat-panel';
 import { ChunkingPanel } from './panels/chunking-panel';
 import { DatasetPanel } from './panels/dataset-panel';
+import { EmbeddingsPanel } from './panels/embeddings-panel';
 import { HowItWorks } from './panels/how-it-works';
 import { PromptEngineeringPanel } from './panels/prompt-engineering-panel';
 import { RequestInspector } from './panels/request-inspector';
@@ -30,6 +31,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     ChatPanel,
     ChunkingPanel,
     DatasetPanel,
+    EmbeddingsPanel,
     HowItWorks,
     PromptEngineeringPanel,
     RequestInspector,
@@ -76,6 +78,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     </main>
     <main [hidden]="page() !== 'rag'">
       <lab-chunking-panel class="panel wide" />
+      <lab-embeddings-panel class="panel wide" />
     </main>
   `,
   styles: `

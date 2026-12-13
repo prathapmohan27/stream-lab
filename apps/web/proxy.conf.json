@@ -2,5 +2,9 @@
   "/claude": {
     "target": "http://localhost:3000",
     "secure": false
+  },
+  "/embeddings": {
+    "target": "http://localhost:3000",
+    "secure": false
   }
 }

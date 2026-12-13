@@ -78,6 +78,16 @@ export interface BuiltInTools {
   webSearch?: { max_uses?: number; allowed_domains?: string[] };
 }
 
+/** How a text will be used: a question to search with, or a chunk to search in. */
+export type EmbeddingInputType = 'query' | 'document' | null;
+
+/** POST /embeddings: one embedding per text, in order. */
+export interface EmbeddingsResult {
+  embeddings: number[][];
+  model: string;
+  total_tokens: number;
+}
+
 /** A message whose content may be a list of blocks, as the API takes it. */
 export interface ApiMessage {
   role: 'user' | 'assistant';
@@ -255,6 +265,24 @@ export class ClaudeApi {
     if (end === 'stopped') throw new ToolStreamError('Stopped', false);
     if (!response) throw new ToolStreamError('The stream ended before the reply was complete', false);
     return response;
+  }
+
+  /**
+   * POST /embeddings: Voyage AI embeddings for each text (the backend holds
+   * the key). The course embeds with voyage-3-large as a query by default.
+   */
+  embed(
+    texts: string[],
+    inputType: EmbeddingInputType = 'query',
+    model?: string,
+  ): Promise<EmbeddingsResult> {
+    return this.send(
+      this.http.post<EmbeddingsResult>('/embeddings', {
+        texts,
+        input_type: inputType,
+        ...(model ? { model } : {}),
+      }),
+    );
   }
 
   /** Sends one message to a server-side conversation and streams the reply. */
