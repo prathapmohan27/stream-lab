@@ -11,6 +11,7 @@ import { RequestInspector } from './panels/request-inspector';
 import { StreamTimeline } from './panels/stream-timeline';
 import { SystemPromptPanel } from './panels/system-prompt-panel';
 import { ToolFunctionsPanel } from './panels/tool-functions-panel';
+import { ToolStreamingPanel } from './panels/tool-streaming-panel';
 
 /**
  * Each route shows one page. Every page is rendered once and only hidden when
@@ -31,6 +32,7 @@ import { ToolFunctionsPanel } from './panels/tool-functions-panel';
     StreamTimeline,
     SystemPromptPanel,
     ToolFunctionsPanel,
+    ToolStreamingPanel,
   ],
   template: `
     <header>
@@ -62,6 +64,7 @@ import { ToolFunctionsPanel } from './panels/tool-functions-panel';
     </main>
     <main [hidden]="page() !== 'tools'">
       <lab-tool-functions-panel class="panel wide" />
+      <lab-tool-streaming-panel class="panel wide" />
     </main>
   `,
   styles: `

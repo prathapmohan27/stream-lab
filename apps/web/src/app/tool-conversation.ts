@@ -49,22 +49,33 @@ export function runTools(content: ContentBlock[]): ContentBlock[] {
  *       add_user_message(messages, run_tools(response))
  *
  * `onUpdate` gets the history after every message added, so the caller can
- * show the loop as it runs. Resolves with the full history and the reply
- * that ended it.
+ * show the loop as it runs. `send` asks Claude; by default it's
+ * createMessage, and a caller can pass a streamed version. Resolves with the
+ * full history and the reply that ended it.
  */
 export async function runConversation(
   api: ClaudeApi,
   messages: ApiMessage[],
   tools: ToolSchema[],
   onUpdate: (messages: ApiMessage[]) => void = () => undefined,
+  send: (history: ApiMessage[]) => Promise<MessageResponse> = (history) =>
+    api.createMessage(history, tools),
 ): Promise<{ messages: ApiMessage[]; response: MessageResponse }> {
   let history = [...messages];
   for (let round = 0; ; round++) {
-    const response = await api.createMessage(history, tools);
+    const response = await send(history);
     // The full content, every block, not just the text.
     history = [...history, { role: 'assistant', content: response.content }];
     onUpdate(history);
 
+    // A reply cut off at max_tokens can hold a tool_use whose input is
+    // incomplete but still parses: never run that.
+    if (
+      response.stop_reason === 'max_tokens' &&
+      response.content.some((block) => block.type === 'tool_use')
+    ) {
+      throw new Error('Claude hit max_tokens in the middle of a tool call; its input is incomplete');
+    }
     if (response.stop_reason !== 'tool_use') {
       return { messages: history, response };
     }

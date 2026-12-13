@@ -1,13 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
-import { JsonPipe } from '@angular/common';
+import { DatePipe, JsonPipe } from '@angular/common';
 import { ApiMessage, ClaudeApi } from '../claude-api';
 import { runConversation, runTools, textFromMessage } from '../tool-conversation';
 import {
   SUPPORTED_DIRECTIVES,
   TOOL_SCHEMAS,
   ToolRun,
-  getCurrentDatetimeSchema,
   getCurrentDatetime,
+  reminders,
   runTool,
 } from '../tool-functions';
 
@@ -32,7 +32,7 @@ interface CallLogEntry {
  */
 @Component({
   selector: 'lab-tool-functions-panel',
-  imports: [JsonPipe],
+  imports: [DatePipe, JsonPipe],
   template: `
     <h2>Tool functions</h2>
     <p class="hint">
@@ -76,18 +76,30 @@ interface CallLogEntry {
       <button class="link" (click)="log.set([])">Clear</button>
     }
 
-    <h3>Tool schema</h3>
+    <h3>Tool schemas</h3>
     <p class="hint">
-      Claude never sees the function's code, only this schema: a <code>name</code>, a
+      Claude never sees the functions' code, only these schemas: a <code>name</code>, a
       <code>description</code> (what it does, when to use it, what it returns) and an
-      <code>input_schema</code> in JSON Schema. <code>required</code> is empty because
-      <code>date_format</code> has a default.
+      <code>input_schema</code> in JSON Schema. Arguments with a default stay out of
+      <code>required</code>.
     </p>
-    <pre>{{ schema | json }}</pre>
+    <p class="hint">
+      Once the loop works, adding a tool is the same four steps every time: write the function,
+      write its schema, add the schema to <code>TOOL_SCHEMAS</code> (the list every request
+      sends), and add a case for it to <code>callTool</code>, the router that runs a tool by name.
+      <code>add_duration_to_datetime</code> is there because Claude isn't reliable at date
+      arithmetic; <code>set_reminder</code> takes an action instead of fetching data.
+    </p>
+    @for (schema of schemas; track schema.name) {
+      <details>
+        <summary><code>{{ schema.name }}</code></summary>
+        <pre>{{ schema | json }}</pre>
+      </details>
+    }
 
     <h3>Ask Claude with the tool</h3>
     <p class="hint">
-      Every request passes <code>tools: [get_current_datetime_schema]</code>. When Claude wants
+      Every request passes all three schemas in <code>tools</code>. When Claude wants
       the tool it stops with <code>stop_reason: "tool_use"</code> and its reply holds a
       <code>tool_use</code> block (often after a <code>text</code> block) with an <code>id</code>,
       the tool's <code>name</code> and its <code>input</code>. We run the tool and answer in a
@@ -99,6 +111,8 @@ interface CallLogEntry {
       <strong>Step</strong> sends one message and waits for you to run the tool.
       <strong>Run conversation</strong> is the loop: it keeps running tools and sending results
       until Claude's reply no longer asks for one, however many calls the question takes.
+      The reminder question needs two tools in a row: Claude works out the date with
+      <code>add_duration_to_datetime</code>, then passes the result to <code>set_reminder</code>.
     </p>
     <div class="row presets">
       @for (q of questions; track q) {
@@ -149,6 +163,17 @@ interface CallLogEntry {
       </div>
     }
 
+    @if (reminders().length) {
+      <h3>Reminders set by <code>set_reminder</code></h3>
+      <ul class="log">
+        @for (reminder of reminders(); track $index) {
+          <li><code>{{ reminder.timestamp }}</code> {{ reminder.content }}
+            <span class="hint">(set {{ reminder.setAt | date: 'mediumTime' }})</span></li>
+        }
+      </ul>
+      <button class="link" (click)="reminders.set([])">Clear reminders</button>
+    }
+
     @if (asking()) {
       <p class="hint">Waiting for Claude…</p>
     } @else if (stopReason()) {
@@ -187,7 +212,8 @@ interface CallLogEntry {
 })
 export class ToolFunctionsPanel {
   protected readonly presets = PRESETS;
-  protected readonly schema = getCurrentDatetimeSchema;
+  protected readonly schemas = TOOL_SCHEMAS;
+  protected readonly reminders = reminders;
   protected readonly directives = SUPPORTED_DIRECTIVES.join(' ');
   protected readonly dateFormat = signal(PRESETS[0].format);
   protected readonly log = signal<CallLogEntry[]>([]);
@@ -206,6 +232,7 @@ export class ToolFunctionsPanel {
   protected readonly questions = [
     'What is the exact time, formatted as HH:MM:SS?',
     'What day is 103 days from today?',
+    "Set a reminder for my doctor's appointment. It's 177 days after Jan 1st, 2050.",
   ];
 
   /** Asks the question and loops through every tool call to the final answer. */

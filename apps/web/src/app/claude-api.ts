@@ -46,6 +46,41 @@ export interface MessageResponse {
   stop_reason: string | null;
 }
 
+/**
+ * One line of POST /claude/messages/stream. `t` is milliseconds since the
+ * server started the request, so the timing isn't blurred by the network.
+ */
+export type ToolStreamEvent =
+  | { type: 'block_start'; t: number; index: number; block: 'text' }
+  | { type: 'block_start'; t: number; index: number; block: 'tool_use'; id: string; name: string }
+  | { type: 'text'; t: number; index: number; text: string }
+  | {
+      type: 'input_json';
+      t: number;
+      index: number;
+      /** The chunk of the tool's input JSON in this event. */
+      partial_json: string;
+      /** All the input so far, parsed by the SDK. */
+      snapshot: unknown;
+    }
+  | { type: 'block_stop'; t: number; index: number }
+  | ({ type: 'done'; t: number } & MessageResponse)
+  | { type: 'error'; t: number; invalid_json: boolean; message: string };
+
+/**
+ * The stream failed after it started. `invalidJson` means Claude's tool input
+ * wasn't valid JSON (possible with eager_input_streaming): the tool must not
+ * run with it.
+ */
+export class ToolStreamError extends Error {
+  constructor(
+    message: string,
+    readonly invalidJson: boolean,
+  ) {
+    super(message);
+  }
+}
+
 export interface Conversation {
   system?: string;
   messages: ChatMessage[];
@@ -122,6 +157,52 @@ export class ClaudeApi {
         ...(system ? { system } : {}),
       }),
     );
+  }
+
+  /**
+   * POST /claude/messages/stream: createMessage, streamed. Calls `onEvent`
+   * for each event as it arrives and resolves with the whole reply, like
+   * createMessage. With `eager`, every tool gets eager_input_streaming.
+   * Rejects with ToolStreamError when the stream reports an error, and when
+   * it is stopped or cut off before the reply is complete.
+   */
+  async streamToolMessage(
+    messages: ApiMessage[],
+    tools: ToolSchema[],
+    eager: boolean,
+    onEvent: (event: ToolStreamEvent) => void,
+    signal: AbortSignal,
+  ): Promise<MessageResponse> {
+    let buffer = '';
+    let response: MessageResponse | undefined;
+    let failure: ToolStreamError | undefined;
+    const handle = (line: string) => {
+      if (!line.trim()) return;
+      const event = JSON.parse(line) as ToolStreamEvent;
+      if (event.type === 'done') {
+        response = { content: event.content, stop_reason: event.stop_reason };
+      } else if (event.type === 'error') {
+        failure = new ToolStreamError(event.message, event.invalid_json);
+      }
+      onEvent(event);
+    };
+    // A chunk can end mid-line: keep the rest until its newline arrives.
+    const end = await this.stream(
+      '/claude/messages/stream',
+      { messages, tools, eager },
+      (text) => {
+        buffer += text;
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        lines.forEach(handle);
+      },
+      signal,
+    );
+    handle(buffer);
+    if (failure) throw failure;
+    if (end === 'stopped') throw new ToolStreamError('Stopped', false);
+    if (!response) throw new ToolStreamError('The stream ended before the reply was complete', false);
+    return response;
   }
 
   /** Sends one message to a server-side conversation and streams the reply. */

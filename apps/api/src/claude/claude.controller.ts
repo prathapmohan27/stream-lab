@@ -22,6 +22,11 @@ class CreateMessageDto {
   system?: string;
 }
 
+class CreateMessageStreamDto extends CreateMessageDto {
+  /** Turn on eager_input_streaming (fine-grained tool calling) for every tool. */
+  eager?: boolean;
+}
+
 class StartConversationDto {
   system?: string;
 }
@@ -61,6 +66,29 @@ export class ClaudeController {
       throw new BadRequestException('tools must be an array');
     }
     return this.claude.createMessage(body.messages, tools, body.system);
+  }
+
+  /**
+   * Stateless, with tools, streamed: one JSON object per line (NDJSON) for
+   * each stream event, tool input chunks included, then a `done` line with
+   * the whole reply. A failure after the stream started is an `error` line.
+   */
+  @Post('messages/stream')
+  @HttpCode(200)
+  createMessageStream(@Body() body: CreateMessageStreamDto): AsyncGenerator<string> {
+    if (!Array.isArray(body?.messages) || body.messages.length === 0) {
+      throw new BadRequestException('messages must be a non-empty array');
+    }
+    const tools = body.tools ?? [];
+    if (!Array.isArray(tools)) {
+      throw new BadRequestException('tools must be an array');
+    }
+    if (body.eager !== undefined && typeof body.eager !== 'boolean') {
+      throw new BadRequestException('eager must be a boolean');
+    }
+    return ndjson(
+      this.claude.createMessageStream(body.messages, tools, body.eager ?? false, body.system),
+    );
   }
 
   /** Stateless, streamed: the reply's text is sent as plain text as Claude writes it. */
@@ -117,6 +145,12 @@ export class ClaudeController {
     messages: Anthropic.MessageParam[];
   } {
     return this.claude.getConversation(id);
+  }
+}
+
+async function* ndjson(events: AsyncIterable<unknown>): AsyncGenerator<string> {
+  for await (const event of events) {
+    yield JSON.stringify(event) + '\n';
   }
 }
 

@@ -1,7 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClaudeService } from './claude.service.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { ClaudeService, type ToolStreamEvent } from './claude.service.js';
 
 const reply = (text: string) => ({
   stop_reason: 'end_turn',
@@ -211,5 +212,129 @@ describe('ClaudeService tools', () => {
     create.mockResolvedValueOnce(reply('Hi'));
     await service.createMessage([{ role: 'user', content: 'Hi' }], []);
     expect(create.mock.calls[0][0].tools).toBeUndefined();
+  });
+});
+
+/**
+ * A stand-in for a stream whose reply calls a tool: the tool input arrives
+ * in `chunks`, and `currentMessage` holds the input parsed so far, as the
+ * SDK's snapshot does. `error` is thrown at the end, as the SDK throws on
+ * tool input it can't parse when the block stops.
+ */
+function fakeToolStream(chunks: string[], error?: Error) {
+  const abort = vi.fn();
+  let json = '';
+  const input = { id: 'toolu_1', type: 'tool_use', name: 'save_article', input: {} };
+  return {
+    abort,
+    get currentMessage() {
+      return { content: [{ type: 'text', text: 'Saving.' }, input] };
+    },
+    finalMessage: async () => ({
+      stop_reason: 'tool_use',
+      content: [{ type: 'text', text: 'Saving.' }, { ...input, input: JSON.parse(json) }],
+    }),
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } };
+      yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Saving.' } };
+      yield { type: 'content_block_stop', index: 0 };
+      yield { type: 'content_block_start', index: 1, content_block: { ...input } };
+      for (const chunk of chunks) {
+        json += chunk;
+        try {
+          input.input = JSON.parse(json);
+        } catch {
+          // A partial snapshot keeps the last complete value in this fake.
+        }
+        yield { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: chunk } };
+      }
+      if (error) throw error;
+      yield { type: 'content_block_stop', index: 1 };
+    },
+  };
+}
+
+async function collectEvents(gen: AsyncGenerator<ToolStreamEvent>) {
+  const out: ToolStreamEvent[] = [];
+  for await (const event of gen) out.push(event);
+  return out;
+}
+
+describe('ClaudeService tool streaming', () => {
+  let service: ClaudeService;
+  let stream: ReturnType<typeof vi.fn>;
+  const schema = {
+    name: 'save_article',
+    description: 'Saves an article.',
+    input_schema: { type: 'object' as const, properties: {}, required: [] },
+  };
+  const messages = [{ role: 'user' as const, content: 'Write and save it' }];
+
+  beforeEach(() => {
+    service = new ClaudeService(new ConfigService({ ANTHROPIC_API_KEY: 'test' }));
+    stream = vi.fn();
+    (service as any).client = { beta: { messages: { stream } } };
+  });
+
+  it('streams text, tool input chunks with snapshots, then the whole reply', async () => {
+    stream.mockReturnValue(fakeToolStream(['{"abstract": "Q', 'uantum"}']));
+
+    const events = await collectEvents(service.createMessageStream(messages, [schema], false));
+    const shapes = events.map(({ t, ...rest }) => {
+      expect(typeof t).toBe('number');
+      return rest;
+    });
+
+    expect(shapes).toEqual([
+      { type: 'block_start', index: 0, block: 'text' },
+      { type: 'text', index: 0, text: 'Saving.' },
+      { type: 'block_stop', index: 0 },
+      { type: 'block_start', index: 1, block: 'tool_use', id: 'toolu_1', name: 'save_article' },
+      { type: 'input_json', index: 1, partial_json: '{"abstract": "Q', snapshot: {} },
+      { type: 'input_json', index: 1, partial_json: 'uantum"}', snapshot: { abstract: 'Quantum' } },
+      { type: 'block_stop', index: 1 },
+      {
+        type: 'done',
+        stop_reason: 'tool_use',
+        content: [
+          { type: 'text', text: 'Saving.' },
+          { id: 'toolu_1', type: 'tool_use', name: 'save_article', input: { abstract: 'Quantum' } },
+        ],
+      },
+    ]);
+  });
+
+  it('sets eager_input_streaming on every tool only when eager', async () => {
+    stream.mockReturnValue(fakeToolStream(['{}']));
+    await collectEvents(service.createMessageStream(messages, [schema], false));
+    expect(stream.mock.calls[0][0].tools).toEqual([schema]);
+
+    stream.mockReturnValue(fakeToolStream(['{}']));
+    await collectEvents(service.createMessageStream(messages, [schema], true));
+    expect(stream.mock.calls[1][0].tools).toEqual([{ ...schema, eager_input_streaming: true }]);
+  });
+
+  it('turns the SDK error for unparseable tool input into an invalid_json event', async () => {
+    const fake = fakeToolStream(
+      ['{"word_count": undefined'],
+      new Anthropic.AnthropicError('Unable to parse tool parameter JSON from model.'),
+    );
+    stream.mockReturnValue(fake);
+
+    const events = await collectEvents(service.createMessageStream(messages, [schema], true));
+
+    expect(events.at(-1)).toMatchObject({
+      type: 'error',
+      invalid_json: true,
+      message: 'Unable to parse tool parameter JSON from model.',
+    });
+    expect(events.some((e) => e.type === 'done')).toBe(false);
+    expect(fake.abort).toHaveBeenCalled();
+  });
+
+  it('reports other failures as errors that are not about JSON', async () => {
+    stream.mockReturnValue(fakeToolStream(['{}'], new Error('connection lost')));
+    const events = await collectEvents(service.createMessageStream(messages, [schema], true));
+    expect(events.at(-1)).toMatchObject({ type: 'error', invalid_json: false, message: 'connection lost' });
   });
 });

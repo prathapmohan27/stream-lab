@@ -121,6 +121,82 @@ export class ClaudeService {
   }
 
   /**
+   * Streamed createMessage: yields each stream event as Claude writes the
+   * reply, tool input included, then the whole reply. With `eager`, every tool
+   * gets `eager_input_streaming: true` (fine-grained tool calling): the API
+   * stops buffering and validating each tool argument before sending it, so
+   * input_json_delta chunks arrive as they're generated instead of in bursts.
+   * The cost is that the input may not be valid JSON, so the SDK's error for
+   * that becomes an `invalid_json` event instead of a broken stream.
+   */
+  async *createMessageStream(
+    messages: Anthropic.MessageParam[],
+    tools: Anthropic.Tool[],
+    eager: boolean,
+    system?: string,
+  ): AsyncGenerator<ToolStreamEvent> {
+    const started = Date.now();
+    const t = () => Date.now() - started;
+    const stream = this.client.beta.messages.stream({
+      ...this.params(messages, system),
+      // Room for long tool inputs, like a whole article.
+      max_tokens: 4000,
+      tools: tools.length
+        ? tools.map((tool) => (eager ? { ...tool, eager_input_streaming: true } : tool))
+        : undefined,
+    });
+    let finished = false;
+    try {
+      for await (const event of stream) {
+        switch (event.type) {
+          case 'content_block_start':
+            if (event.content_block.type === 'tool_use') {
+              const { id, name } = event.content_block;
+              yield { type: 'block_start', t: t(), index: event.index, block: 'tool_use', id, name };
+            } else if (event.content_block.type === 'text') {
+              yield { type: 'block_start', t: t(), index: event.index, block: 'text' };
+            }
+            break;
+          case 'content_block_delta':
+            if (event.delta.type === 'text_delta') {
+              yield { type: 'text', t: t(), index: event.index, text: event.delta.text };
+            } else if (event.delta.type === 'input_json_delta') {
+              yield {
+                type: 'input_json',
+                t: t(),
+                index: event.index,
+                partial_json: event.delta.partial_json,
+                snapshot: inputSnapshot(stream.currentMessage, event.index),
+              };
+            }
+            break;
+          case 'content_block_stop':
+            yield { type: 'block_stop', t: t(), index: event.index };
+            break;
+        }
+      }
+      const response = await stream.finalMessage();
+      assertNotRefused(response);
+      finished = true;
+      yield { type: 'done', t: t(), content: response.content, stop_reason: response.stop_reason };
+    } catch (error) {
+      // Typed API errors (rate limit, auth, ...) are not bad JSON.
+      const invalidJson =
+        error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError);
+      yield {
+        type: 'error',
+        t: t(),
+        invalid_json: invalidJson,
+        message: error instanceof Error ? error.message : String(error),
+      };
+    } finally {
+      if (!finished) {
+        stream.abort();
+      }
+    }
+  }
+
+  /**
    * Yields the answer's text as Claude writes it. Stopping the generator early
    * (e.g. the client disconnected) aborts the request to the API.
    */
@@ -167,6 +243,45 @@ export class ClaudeService {
       // betas: ['server-side-fallback-2026-07-01'],
       // fallbacks: 'default',
     };
+  }
+}
+
+/** One line of POST /claude/messages/stream. `t` is ms since the request started. */
+export type ToolStreamEvent =
+  | { type: 'block_start'; t: number; index: number; block: 'text' }
+  | { type: 'block_start'; t: number; index: number; block: 'tool_use'; id: string; name: string }
+  | { type: 'text'; t: number; index: number; text: string }
+  | {
+      type: 'input_json';
+      t: number;
+      index: number;
+      /** The chunk of the tool's input JSON in this event. */
+      partial_json: string;
+      /** All the input so far, parsed by the SDK's partial-JSON parser. */
+      snapshot: unknown;
+    }
+  | { type: 'block_stop'; t: number; index: number }
+  | {
+      type: 'done';
+      t: number;
+      content: Anthropic.Beta.BetaContentBlock[];
+      stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
+    }
+  | { type: 'error'; t: number; invalid_json: boolean; message: string };
+
+/**
+ * The tool input received so far, as the SDK parses it. The stream has
+ * already added the current event to its snapshot by the time we see it.
+ * Parsing can fail on input that isn't valid JSON; the stream reports that
+ * itself when the block ends.
+ */
+function inputSnapshot(message: Anthropic.Beta.BetaMessage | undefined, index: number): unknown {
+  const block = message?.content[index];
+  if (block?.type !== 'tool_use') return undefined;
+  try {
+    return block.input;
+  } catch {
+    return undefined;
   }
 }
 
