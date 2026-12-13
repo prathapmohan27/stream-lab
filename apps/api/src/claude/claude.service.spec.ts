@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
-import { ClaudeService, type ToolStreamEvent } from './claude.service.js';
+import { ClaudeService, textEditorTool, type ToolStreamEvent } from './claude.service.js';
 
 const reply = (text: string) => ({
   stop_reason: 'end_turn',
@@ -208,6 +208,23 @@ describe('ClaudeService tools', () => {
     expect(result).toEqual({ content, stop_reason: 'tool_use' });
   });
 
+  it('adds the text editor tool after ours when asked', async () => {
+    create.mockResolvedValueOnce(reply('Hi'));
+    await service.createMessage([{ role: 'user', content: 'Hi' }], [schema], undefined, true);
+    expect(create.mock.calls[0][0].tools).toEqual([
+      schema,
+      { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' },
+    ]);
+  });
+
+  it('sends only the text editor when it is the only tool', async () => {
+    create.mockResolvedValueOnce(reply('Hi'));
+    await service.createMessage([{ role: 'user', content: 'Hi' }], [], undefined, true);
+    expect(create.mock.calls[0][0].tools).toEqual([
+      { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' },
+    ]);
+  });
+
   it('leaves tools out of the request when there are none', async () => {
     create.mockResolvedValueOnce(reply('Hi'));
     await service.createMessage([{ role: 'user', content: 'Hi' }], []);
@@ -336,5 +353,21 @@ describe('ClaudeService tool streaming', () => {
     stream.mockReturnValue(fakeToolStream(['{}'], new Error('connection lost')));
     const events = await collectEvents(service.createMessageStream(messages, [schema], true));
     expect(events.at(-1)).toMatchObject({ type: 'error', invalid_json: false, message: 'connection lost' });
+  });
+});
+
+describe('textEditorTool', () => {
+  it('uses the older version for Claude 3 models', () => {
+    expect(textEditorTool('claude-3-7-sonnet-latest')).toEqual({
+      type: 'text_editor_20250124',
+      name: 'str_replace_editor',
+    });
+  });
+
+  it('uses text_editor_20250728 for later models', () => {
+    expect(textEditorTool('claude-haiku-4-5')).toEqual({
+      type: 'text_editor_20250728',
+      name: 'str_replace_based_edit_tool',
+    });
   });
 });

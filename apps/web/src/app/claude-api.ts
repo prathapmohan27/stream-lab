@@ -144,17 +144,23 @@ export class ClaudeApi {
     return body.reply;
   }
 
-  /** POST /claude/messages: stateless, with tools; resolves with every content block. */
+  /**
+   * POST /claude/messages: stateless, with tools; resolves with every content
+   * block. `textEditor` adds Anthropic's text editor tool: the server picks
+   * the version its model takes.
+   */
   createMessage(
     messages: ApiMessage[],
     tools: ToolSchema[],
     system?: string,
+    textEditor = false,
   ): Promise<MessageResponse> {
     return this.send(
       this.http.post<MessageResponse>('/claude/messages', {
         messages,
         tools,
         ...(system ? { system } : {}),
+        ...(textEditor ? { text_editor: true } : {}),
       }),
     );
   }

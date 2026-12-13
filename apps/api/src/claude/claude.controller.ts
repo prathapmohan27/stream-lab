@@ -20,6 +20,8 @@ class CreateMessageDto {
   messages!: Anthropic.MessageParam[];
   tools?: Anthropic.Tool[];
   system?: string;
+  /** Add the text editor tool, in the version this server's model takes. */
+  text_editor?: boolean;
 }
 
 class CreateMessageStreamDto extends CreateMessageDto {
@@ -65,7 +67,7 @@ export class ClaudeController {
     if (!Array.isArray(tools)) {
       throw new BadRequestException('tools must be an array');
     }
-    return this.claude.createMessage(body.messages, tools, body.system);
+    return this.claude.createMessage(body.messages, tools, body.system, textEditor(body));
   }
 
   /**
@@ -87,7 +89,13 @@ export class ClaudeController {
       throw new BadRequestException('eager must be a boolean');
     }
     return ndjson(
-      this.claude.createMessageStream(body.messages, tools, body.eager ?? false, body.system),
+      this.claude.createMessageStream(
+        body.messages,
+        tools,
+        body.eager ?? false,
+        body.system,
+        textEditor(body),
+      ),
     );
   }
 
@@ -152,6 +160,13 @@ async function* ndjson(events: AsyncIterable<unknown>): AsyncGenerator<string> {
   for await (const event of events) {
     yield JSON.stringify(event) + '\n';
   }
+}
+
+function textEditor(body: CreateMessageDto): boolean {
+  if (body.text_editor !== undefined && typeof body.text_editor !== 'boolean') {
+    throw new BadRequestException('text_editor must be a boolean');
+  }
+  return body.text_editor ?? false;
 }
 
 function stopSequences(body: ChatDto | undefined): string[] | undefined {

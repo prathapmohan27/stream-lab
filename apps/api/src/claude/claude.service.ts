@@ -6,6 +6,23 @@ import { addAssistantMessage, addUserMessage } from './conversation.js';
 
 const MODEL = 'claude-haiku-4-5';
 
+/**
+ * The course's get_text_edit_schema: the text editor is a tool Anthropic
+ * defines, so a request only names its version (`type`) and `name`; Claude
+ * already knows its commands and inputs. The version depends on the model:
+ * Claude 3 models use the older one.
+ */
+export function textEditorTool(model: string): Anthropic.Beta.BetaToolUnion {
+  return model.startsWith('claude-3')
+    ? { type: 'text_editor_20250124', name: 'str_replace_editor' }
+    : { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' };
+}
+
+/** A request's tools: ours, plus the text editor when asked for. */
+function withTextEditor(tools: Anthropic.Tool[], textEditor: boolean): Anthropic.Beta.BetaToolUnion[] {
+  return textEditor ? [...tools, textEditorTool(MODEL)] : tools;
+}
+
 interface Conversation {
   system?: string;
   messages: Anthropic.MessageParam[];
@@ -107,14 +124,16 @@ export class ClaudeService {
     messages: Anthropic.MessageParam[],
     tools: Anthropic.Tool[],
     system?: string,
+    textEditor = false,
   ): Promise<{
     content: Anthropic.Beta.BetaContentBlock[];
     stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
   }> {
+    const allTools = withTextEditor(tools, textEditor);
     const response = await this.client.beta.messages.create({
       ...this.params(messages, system),
       // Left out when empty: the API rejects `tools: []` for nothing.
-      tools: tools.length ? tools : undefined,
+      tools: allTools.length ? allTools : undefined,
     });
     assertNotRefused(response);
     return { content: response.content, stop_reason: response.stop_reason };
@@ -134,6 +153,7 @@ export class ClaudeService {
     tools: Anthropic.Tool[],
     eager: boolean,
     system?: string,
+    textEditor = false,
   ): AsyncGenerator<ToolStreamEvent> {
     const started = Date.now();
     const t = () => Date.now() - started;
@@ -141,8 +161,13 @@ export class ClaudeService {
       ...this.params(messages, system),
       // Room for long tool inputs, like a whole article.
       max_tokens: 4000,
-      tools: tools.length
-        ? tools.map((tool) => (eager ? { ...tool, eager_input_streaming: true } : tool))
+      // eager_input_streaming is for our own tools: the text editor's input
+      // is defined by Anthropic.
+      tools: tools.length || textEditor
+        ? withTextEditor(
+            tools.map((tool) => (eager ? { ...tool, eager_input_streaming: true } : tool)),
+            textEditor,
+          )
         : undefined,
     });
     let finished = false;

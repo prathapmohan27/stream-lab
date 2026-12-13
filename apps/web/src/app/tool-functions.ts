@@ -10,6 +10,7 @@
  */
 
 import { signal } from '@angular/core';
+import { TEXT_EDITOR_NAMES, runTextEditor } from './text-editor';
 
 /** The strftime directives getCurrentDatetime understands. */
 const DIRECTIVES: Record<string, (d: Date) => string> = {
@@ -503,6 +504,8 @@ export function callTool(name: string, input: Record<string, unknown>): string {
         required(input, 'timestamp', 'string'),
       );
     default:
+      // Anthropic's text editor tool, named by version.
+      if (TEXT_EDITOR_NAMES.includes(name)) return runTextEditor(input);
       throw new Error(`Unknown tool "${name}"`);
   }
 }
