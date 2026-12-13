@@ -8,7 +8,7 @@ import {
   Post,
 } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
-import { ClaudeService } from './claude.service.js';
+import { BuiltInTools, ClaudeService, WebSearchOptions } from './claude.service.js';
 
 class ChatDto {
   messages!: Anthropic.MessageParam[];
@@ -22,6 +22,8 @@ class CreateMessageDto {
   system?: string;
   /** Add the text editor tool, in the version this server's model takes. */
   text_editor?: boolean;
+  /** Add the web search tool with these options. */
+  web_search?: WebSearchOptions;
 }
 
 class CreateMessageStreamDto extends CreateMessageDto {
@@ -67,7 +69,7 @@ export class ClaudeController {
     if (!Array.isArray(tools)) {
       throw new BadRequestException('tools must be an array');
     }
-    return this.claude.createMessage(body.messages, tools, body.system, textEditor(body));
+    return this.claude.createMessage(body.messages, tools, body.system, builtInTools(body));
   }
 
   /**
@@ -94,7 +96,7 @@ export class ClaudeController {
         tools,
         body.eager ?? false,
         body.system,
-        textEditor(body),
+        builtInTools(body),
       ),
     );
   }
@@ -162,11 +164,32 @@ async function* ndjson(events: AsyncIterable<unknown>): AsyncGenerator<string> {
   }
 }
 
-function textEditor(body: CreateMessageDto): boolean {
+function builtInTools(body: CreateMessageDto): BuiltInTools {
   if (body.text_editor !== undefined && typeof body.text_editor !== 'boolean') {
     throw new BadRequestException('text_editor must be a boolean');
   }
-  return body.text_editor ?? false;
+  return { textEditor: body.text_editor ?? false, webSearch: webSearch(body.web_search) };
+}
+
+function webSearch(value: unknown): WebSearchOptions | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BadRequestException('web_search must be an object');
+  }
+  const { max_uses, allowed_domains } = value as Record<string, unknown>;
+  if (max_uses !== undefined && (!Number.isInteger(max_uses) || (max_uses as number) < 1)) {
+    throw new BadRequestException('web_search.max_uses must be a whole number above 0');
+  }
+  if (
+    allowed_domains !== undefined &&
+    (!Array.isArray(allowed_domains) || !allowed_domains.every((d) => typeof d === 'string'))
+  ) {
+    throw new BadRequestException('web_search.allowed_domains must be an array of strings');
+  }
+  return {
+    max_uses: max_uses as number | undefined,
+    allowed_domains: allowed_domains as string[] | undefined,
+  };
 }
 
 function stopSequences(body: ChatDto | undefined): string[] | undefined {

@@ -76,6 +76,14 @@ export async function runConversation(
     ) {
       throw new Error('Claude hit max_tokens in the middle of a tool call; its input is incomplete');
     }
+    // A server tool (like web search) can pause a long turn: send the
+    // history back as it is and Claude carries on where it stopped.
+    if (response.stop_reason === 'pause_turn') {
+      if (round + 1 >= MAX_TOOL_ROUNDS) {
+        throw new Error(`Claude was still working after ${MAX_TOOL_ROUNDS} rounds`);
+      }
+      continue;
+    }
     if (response.stop_reason !== 'tool_use') {
       return { messages: history, response };
     }

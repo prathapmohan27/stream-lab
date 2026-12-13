@@ -15,13 +15,31 @@ export interface ChatMessage {
 
 /** A block of Claude's reply. With tools there can be several per message. */
 export type ContentBlock =
-  | { type: 'text'; text: string }
+  | {
+      type: 'text';
+      text: string;
+      /** With web search: the sources backing this text. */
+      citations?: Citation[] | null;
+    }
   | {
       type: 'tool_use';
       /** Tracks this call: the tool's result is sent back under the same id. */
       id: string;
       name: string;
       input: Record<string, unknown>;
+    }
+  | {
+      /** A tool Anthropic runs, like web search: `input` holds its query. */
+      type: 'server_tool_use';
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+    }
+  | {
+      /** What a web search found, or why it failed. */
+      type: 'web_search_tool_result';
+      tool_use_id: string;
+      content: WebSearchResult[] | { type: 'web_search_tool_result_error'; error_code: string };
     }
   | {
       type: 'tool_result';
@@ -32,6 +50,33 @@ export type ContentBlock =
       /** True when the tool failed; content then holds the error message. */
       is_error: boolean;
     };
+
+/** One page a web search found. */
+export interface WebSearchResult {
+  type: 'web_search_result';
+  title: string;
+  url: string;
+  /** How old the page is, like "2 days ago", when known. */
+  page_age: string | null;
+  /** The page's content for Claude; it must be sent back as is. */
+  encrypted_content: string;
+}
+
+/** A passage of a search result that backs a text block. */
+export interface Citation {
+  type: string;
+  url?: string;
+  title?: string | null;
+  cited_text?: string;
+}
+
+/** Tools Anthropic defines, which the backend adds by name. */
+export interface BuiltInTools {
+  /** The text editor, in the version the backend's model takes. */
+  textEditor?: boolean;
+  /** Web search with these options. */
+  webSearch?: { max_uses?: number; allowed_domains?: string[] };
+}
 
 /** A message whose content may be a list of blocks, as the API takes it. */
 export interface ApiMessage {
@@ -146,21 +191,22 @@ export class ClaudeApi {
 
   /**
    * POST /claude/messages: stateless, with tools; resolves with every content
-   * block. `textEditor` adds Anthropic's text editor tool: the server picks
-   * the version its model takes.
+   * block. `builtIn` adds tools Anthropic defines, like the text editor (the
+   * server picks the version its model takes) and web search.
    */
   createMessage(
     messages: ApiMessage[],
     tools: ToolSchema[],
     system?: string,
-    textEditor = false,
+    builtIn: BuiltInTools = {},
   ): Promise<MessageResponse> {
     return this.send(
       this.http.post<MessageResponse>('/claude/messages', {
         messages,
         tools,
         ...(system ? { system } : {}),
-        ...(textEditor ? { text_editor: true } : {}),
+        ...(builtIn.textEditor ? { text_editor: true } : {}),
+        ...(builtIn.webSearch ? { web_search: builtIn.webSearch } : {}),
       }),
     );
   }

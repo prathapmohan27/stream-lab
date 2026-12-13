@@ -18,9 +18,45 @@ export function textEditorTool(model: string): Anthropic.Beta.BetaToolUnion {
     : { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' };
 }
 
-/** A request's tools: ours, plus the text editor when asked for. */
-function withTextEditor(tools: Anthropic.Tool[], textEditor: boolean): Anthropic.Beta.BetaToolUnion[] {
-  return textEditor ? [...tools, textEditorTool(MODEL)] : tools;
+/** The web search tool's options, as the course sets them. */
+export interface WebSearchOptions {
+  /** The most searches Claude may run in one turn. */
+  max_uses?: number;
+  /** Search only these domains, like ["nih.gov"]. */
+  allowed_domains?: string[];
+}
+
+/**
+ * Web search runs on Anthropic's servers: we only name it, and its queries
+ * and results come back as blocks in Claude's reply. web_search_20250305 is
+ * the version for this server's model; Claude 4.6 and later also take
+ * web_search_20260318, which filters results with code before reading them.
+ */
+export function webSearchTool(options: WebSearchOptions): Anthropic.Beta.BetaToolUnion {
+  return {
+    type: 'web_search_20250305',
+    name: 'web_search',
+    ...(options.max_uses !== undefined ? { max_uses: options.max_uses } : {}),
+    ...(options.allowed_domains?.length ? { allowed_domains: options.allowed_domains } : {}),
+  };
+}
+
+/** Tools Anthropic defines, which a request can ask for by name. */
+export interface BuiltInTools {
+  textEditor?: boolean;
+  webSearch?: WebSearchOptions;
+}
+
+/** A request's tools: ours, plus the built-in ones asked for. */
+function withBuiltInTools(
+  tools: Anthropic.Tool[],
+  builtIn: BuiltInTools,
+): Anthropic.Beta.BetaToolUnion[] {
+  return [
+    ...tools,
+    ...(builtIn.textEditor ? [textEditorTool(MODEL)] : []),
+    ...(builtIn.webSearch ? [webSearchTool(builtIn.webSearch)] : []),
+  ];
 }
 
 interface Conversation {
@@ -124,12 +160,12 @@ export class ClaudeService {
     messages: Anthropic.MessageParam[],
     tools: Anthropic.Tool[],
     system?: string,
-    textEditor = false,
+    builtIn: BuiltInTools = {},
   ): Promise<{
     content: Anthropic.Beta.BetaContentBlock[];
     stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
   }> {
-    const allTools = withTextEditor(tools, textEditor);
+    const allTools = withBuiltInTools(tools, builtIn);
     const response = await this.client.beta.messages.create({
       ...this.params(messages, system),
       // Left out when empty: the API rejects `tools: []` for nothing.
@@ -153,7 +189,7 @@ export class ClaudeService {
     tools: Anthropic.Tool[],
     eager: boolean,
     system?: string,
-    textEditor = false,
+    builtIn: BuiltInTools = {},
   ): AsyncGenerator<ToolStreamEvent> {
     const started = Date.now();
     const t = () => Date.now() - started;
@@ -161,14 +197,14 @@ export class ClaudeService {
       ...this.params(messages, system),
       // Room for long tool inputs, like a whole article.
       max_tokens: 4000,
-      // eager_input_streaming is for our own tools: the text editor's input
-      // is defined by Anthropic.
-      tools: tools.length || textEditor
-        ? withTextEditor(
-            tools.map((tool) => (eager ? { ...tool, eager_input_streaming: true } : tool)),
-            textEditor,
-          )
-        : undefined,
+      // eager_input_streaming is for our own tools: the built-in ones
+      // inputs are defined by Anthropic.
+      tools: emptyToUndefined(
+        withBuiltInTools(
+          tools.map((tool) => (eager ? { ...tool, eager_input_streaming: true } : tool)),
+          builtIn,
+        ),
+      ),
     });
     let finished = false;
     try {
@@ -308,6 +344,11 @@ function inputSnapshot(message: Anthropic.Beta.BetaMessage | undefined, index: n
   } catch {
     return undefined;
   }
+}
+
+/** The API rejects `tools: []`, so an empty list is left out. */
+function emptyToUndefined<T>(list: T[]): T[] | undefined {
+  return list.length ? list : undefined;
 }
 
 function assertNotRefused(response: Anthropic.Beta.BetaMessage): void {

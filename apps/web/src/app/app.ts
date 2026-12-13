@@ -11,6 +11,7 @@ import { RequestInspector } from './panels/request-inspector';
 import { StreamTimeline } from './panels/stream-timeline';
 import { SystemPromptPanel } from './panels/system-prompt-panel';
 import { TextEditorPanel } from './panels/text-editor-panel';
+import { WebSearchPanel } from './panels/web-search-panel';
 import { ToolFunctionsPanel } from './panels/tool-functions-panel';
 import { ToolStreamingPanel } from './panels/tool-streaming-panel';
 
@@ -33,6 +34,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     StreamTimeline,
     SystemPromptPanel,
     TextEditorPanel,
+    WebSearchPanel,
     ToolFunctionsPanel,
     ToolStreamingPanel,
   ],
@@ -68,6 +70,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
       <lab-tool-functions-panel class="panel wide" />
       <lab-tool-streaming-panel class="panel wide" />
       <lab-text-editor-panel class="panel wide" />
+      <lab-web-search-panel class="panel wide" />
     </main>
   `,
   styles: `

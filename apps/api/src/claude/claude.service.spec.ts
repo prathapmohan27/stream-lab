@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
-import { ClaudeService, textEditorTool, type ToolStreamEvent } from './claude.service.js';
+import { ClaudeService, textEditorTool, webSearchTool, type ToolStreamEvent } from './claude.service.js';
 
 const reply = (text: string) => ({
   stop_reason: 'end_turn',
@@ -210,7 +210,7 @@ describe('ClaudeService tools', () => {
 
   it('adds the text editor tool after ours when asked', async () => {
     create.mockResolvedValueOnce(reply('Hi'));
-    await service.createMessage([{ role: 'user', content: 'Hi' }], [schema], undefined, true);
+    await service.createMessage([{ role: 'user', content: 'Hi' }], [schema], undefined, { textEditor: true });
     expect(create.mock.calls[0][0].tools).toEqual([
       schema,
       { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' },
@@ -219,9 +219,19 @@ describe('ClaudeService tools', () => {
 
   it('sends only the text editor when it is the only tool', async () => {
     create.mockResolvedValueOnce(reply('Hi'));
-    await service.createMessage([{ role: 'user', content: 'Hi' }], [], undefined, true);
+    await service.createMessage([{ role: 'user', content: 'Hi' }], [], undefined, { textEditor: true });
     expect(create.mock.calls[0][0].tools).toEqual([
       { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' },
+    ]);
+  });
+
+  it('adds the web search tool with its options', async () => {
+    create.mockResolvedValueOnce(reply('Hi'));
+    await service.createMessage([{ role: 'user', content: 'Hi' }], [], undefined, {
+      webSearch: { max_uses: 5, allowed_domains: ['nih.gov'] },
+    });
+    expect(create.mock.calls[0][0].tools).toEqual([
+      { type: 'web_search_20250305', name: 'web_search', max_uses: 5, allowed_domains: ['nih.gov'] },
     ]);
   });
 
@@ -368,6 +378,15 @@ describe('textEditorTool', () => {
     expect(textEditorTool('claude-haiku-4-5')).toEqual({
       type: 'text_editor_20250728',
       name: 'str_replace_based_edit_tool',
+    });
+  });
+});
+
+describe('webSearchTool', () => {
+  it('leaves out options that are not set', () => {
+    expect(webSearchTool({ allowed_domains: [] })).toEqual({
+      type: 'web_search_20250305',
+      name: 'web_search',
     });
   });
 });

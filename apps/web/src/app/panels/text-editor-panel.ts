@@ -155,7 +155,7 @@ export class TextEditorPanel {
         [],
         (history) => this.history.set(history),
         // No tools of our own: only the text editor, added by the backend.
-        (history) => this.api.createMessage(history, [], undefined, true),
+        (history) => this.api.createMessage(history, [], undefined, { textEditor: true }),
       );
       this.finalText.set(textFromMessage(response.content));
     } catch (error) {
