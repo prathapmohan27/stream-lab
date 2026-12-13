@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, map } from 'rxjs';
 import { PAGES, PagePath } from './app.routes';
 import { ChatPanel } from './panels/chat-panel';
+import { ChunkingPanel } from './panels/chunking-panel';
 import { DatasetPanel } from './panels/dataset-panel';
 import { HowItWorks } from './panels/how-it-works';
 import { PromptEngineeringPanel } from './panels/prompt-engineering-panel';
@@ -27,6 +28,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     RouterLinkActive,
     RouterOutlet,
     ChatPanel,
+    ChunkingPanel,
     DatasetPanel,
     HowItWorks,
     PromptEngineeringPanel,
@@ -71,6 +73,9 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
       <lab-tool-streaming-panel class="panel wide" />
       <lab-text-editor-panel class="panel wide" />
       <lab-web-search-panel class="panel wide" />
+    </main>
+    <main [hidden]="page() !== 'rag'">
+      <lab-chunking-panel class="panel wide" />
     </main>
   `,
   styles: `

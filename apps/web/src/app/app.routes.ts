@@ -15,6 +15,7 @@ export const PAGES = [
   { path: 'evals', label: 'Eval dataset', title: 'Eval dataset · Stream Lab' },
   { path: 'prompts', label: 'Prompt engineering', title: 'Prompt engineering · Stream Lab' },
   { path: 'tools', label: 'Tool use', title: 'Tool use · Stream Lab' },
+  { path: 'rag', label: 'RAG', title: 'RAG · Stream Lab' },
 ] as const;
 
 export type PagePath = (typeof PAGES)[number]['path'];
