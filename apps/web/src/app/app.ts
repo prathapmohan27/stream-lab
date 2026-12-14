@@ -9,6 +9,7 @@ import { DatasetPanel } from './panels/dataset-panel';
 import { EmbeddingsPanel } from './panels/embeddings-panel';
 import { HowItWorks } from './panels/how-it-works';
 import { PromptEngineeringPanel } from './panels/prompt-engineering-panel';
+import { RagFlowPanel } from './panels/rag-flow-panel';
 import { RequestInspector } from './panels/request-inspector';
 import { StreamTimeline } from './panels/stream-timeline';
 import { SystemPromptPanel } from './panels/system-prompt-panel';
@@ -34,6 +35,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     EmbeddingsPanel,
     HowItWorks,
     PromptEngineeringPanel,
+    RagFlowPanel,
     RequestInspector,
     StreamTimeline,
     SystemPromptPanel,
@@ -79,6 +81,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     <main [hidden]="page() !== 'rag'">
       <lab-chunking-panel class="panel wide" />
       <lab-embeddings-panel class="panel wide" />
+      <lab-rag-flow-panel class="panel wide" />
     </main>
   `,
   styles: `
