@@ -51,6 +51,11 @@ export class Bm25Index<T = { content: string }> {
     return this.documents.length;
   }
 
+  /** Adds several documents: what the Retriever calls. */
+  addDocuments(documents: T[]): void {
+    for (const document of documents) this.addDocument(document);
+  }
+
   addDocument(document: T): void {
     const terms = tokenize(this.textOf(document));
     const counts = new Map<string, number>();
@@ -85,13 +90,17 @@ export class Bm25Index<T = { content: string }> {
     });
   }
 
-  /** The k documents that score highest, best first. */
+  /**
+   * The k documents that score highest, best first. A document with none of
+   * the query's terms scores 0 and is left out: it is no lexical match.
+   */
   search(query: string, k = 1): Bm25Result<T>[] {
     return this.documents
       .map((document, i) => ({
         document,
         score: this.explain(query, i).reduce((sum, m) => sum + m.score, 0),
       }))
+      .filter((r) => r.score > 0)
       .sort((x, y) => y.score - x.score)
       .slice(0, Math.max(0, k));
   }
