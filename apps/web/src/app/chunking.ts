@@ -9,7 +9,9 @@
 /**
  * A fictional annual report, in the spirit of the course's report.md. "Bug"
  * means a pathogen in one section and a software defect in another, so a
- * question about software bugs can pull in a medical chunk.
+ * question about software bugs can pull in a medical chunk. Incident
+ * INC-2023-Q4-011 appears in two sections, for the BM25 lesson's exact-term
+ * search.
  */
 export const SAMPLE_REPORT = `# Northwind Labs Annual Report
 
@@ -21,13 +23,17 @@ The infectious disease team identified a new bacterial strain, XDR-47, in sample
 
 ## Section 2: Software Engineering
 
-The platform team fixed 312 bugs this year, down from 451 the year before. Most of them were found by the new automated test suite. Release cycles shrank from six weeks to two. The team also moved the billing service to a new database with no downtime. Customer-reported crashes fell by half.
+The platform team fixed 312 bugs this year, down from 451 the year before. Most of them were found by the new automated test suite. Release cycles shrank from six weeks to two. The team also moved the billing service to a new database with no downtime. Customer-reported crashes fell by half. After incident INC-2023-Q4-011, the team added a check that blocks a release when its login tests fail.
 
 ## Section 3: Financial Overview
 
 Revenue grew 18% to $42.7 million. Research spending rose to $9.1 million, mostly for the new lab in Austin. Operating costs stayed flat thanks to the cloud migration. The board approved a 5% raise for all staff.
 
-## Section 4: Outlook
+## Section 4: Cybersecurity
+
+In November the security team handled incident INC-2023-Q4-011: an expired certificate let a misconfigured login server accept stale sessions for six hours. No customer data was exposed. The team rotated every certificate, revoked the affected sessions and now alerts two weeks before any certificate expires.
+
+## Section 5: Outlook
 
 Next year the company plans to open a second research site and hire 40 engineers. The medical team will begin phase II trials of the XDR-47 therapy. Engineering will focus on reliability, e.g. faster rollbacks and better alerting.
 `;

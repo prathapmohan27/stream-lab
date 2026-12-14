@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { PAGES, PagePath } from './app.routes';
+import { Bm25Panel } from './panels/bm25-panel';
 import { ChatPanel } from './panels/chat-panel';
 import { ChunkingPanel } from './panels/chunking-panel';
 import { DatasetPanel } from './panels/dataset-panel';
@@ -29,6 +30,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     RouterLink,
     RouterLinkActive,
     RouterOutlet,
+    Bm25Panel,
     ChatPanel,
     ChunkingPanel,
     DatasetPanel,
@@ -82,6 +84,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
       <lab-chunking-panel class="panel wide" />
       <lab-embeddings-panel class="panel wide" />
       <lab-rag-flow-panel class="panel wide" />
+      <lab-bm25-panel class="panel wide" />
     </main>
   `,
   styles: `
