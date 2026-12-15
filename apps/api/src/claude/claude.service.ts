@@ -192,6 +192,7 @@ export class ClaudeService {
   ): Promise<{
     content: Anthropic.Beta.BetaContentBlock[];
     stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
+    usage?: Usage;
   }> {
     const allTools = withBuiltInTools(tools, builtIn);
     const response = await this.client.beta.messages.create({
@@ -201,7 +202,7 @@ export class ClaudeService {
       tools: allTools.length ? allTools : undefined,
     });
     assertNotRefused(response);
-    return { content: response.content, stop_reason: response.stop_reason };
+    return { content: response.content, stop_reason: response.stop_reason, usage: usageOf(response) };
   }
 
   /**

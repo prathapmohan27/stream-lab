@@ -9,6 +9,7 @@ import { ChunkingPanel } from './panels/chunking-panel';
 import { DatasetPanel } from './panels/dataset-panel';
 import { EmbeddingsPanel } from './panels/embeddings-panel';
 import { HowItWorks } from './panels/how-it-works';
+import { ImagePanel } from './panels/image-panel';
 import { PromptEngineeringPanel } from './panels/prompt-engineering-panel';
 import { RetrieverPanel } from './panels/retriever-panel';
 import { RagFlowPanel } from './panels/rag-flow-panel';
@@ -38,6 +39,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     DatasetPanel,
     EmbeddingsPanel,
     HowItWorks,
+    ImagePanel,
     PromptEngineeringPanel,
     RagFlowPanel,
     RetrieverPanel,
@@ -93,6 +95,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     </main>
     <main [hidden]="page() !== 'features'">
       <lab-thinking-panel class="panel wide" />
+      <lab-image-panel class="panel wide" />
     </main>
   `,
   styles: `

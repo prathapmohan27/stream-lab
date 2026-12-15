@@ -7,6 +7,9 @@ async function bootstrap() {
     AppModule,
     new NodeAdapter(),
   );
+  // Images arrive base64-encoded in the JSON body, up to 10 MB each (the
+  // API's limit), so the default of 100 kB is far too small.
+  app.useBodyParser('json', { limit: '32mb' });
   await app.listen(process.env.PORT ?? 3000);
 }
 await bootstrap();

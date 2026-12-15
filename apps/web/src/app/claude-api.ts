@@ -5,6 +5,7 @@ import {
 } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
+import { ImageBlock } from './images';
 import { ToolSchema } from './tool-functions';
 
 /** One turn of the conversation, as the backend stores it. */
@@ -21,6 +22,8 @@ export type ContentBlock =
       /** With web search: the sources backing this text. */
       citations?: Citation[] | null;
     }
+  /** An image in a user message, base64-encoded or as a URL. */
+  | ImageBlock
   | {
       /** Claude's reasoning before it answers, with extended thinking on. */
       type: 'thinking';

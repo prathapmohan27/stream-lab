@@ -250,6 +250,12 @@ describe('ClaudeService tools', () => {
     });
   });
 
+  it('returns the usage with the reply', async () => {
+    create.mockResolvedValueOnce({ ...reply('A cat.'), usage: { input_tokens: 1550, output_tokens: 4 } });
+    const result = await service.createMessage([{ role: 'user', content: 'Hi' }], []);
+    expect(result.usage).toEqual({ input_tokens: 1550, output_tokens: 4, thinking_tokens: undefined });
+  });
+
   it('leaves thinking out when it is not asked for', async () => {
     create.mockResolvedValueOnce(reply('Hi'));
     await service.createMessage([{ role: 'user', content: 'Hi' }], []);
