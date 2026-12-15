@@ -6,6 +6,7 @@ import { PAGES, PagePath } from './app.routes';
 import { Bm25Panel } from './panels/bm25-panel';
 import { ChatPanel } from './panels/chat-panel';
 import { ChunkingPanel } from './panels/chunking-panel';
+import { CitationsPanel } from './panels/citations-panel';
 import { DatasetPanel } from './panels/dataset-panel';
 import { EmbeddingsPanel } from './panels/embeddings-panel';
 import { HowItWorks } from './panels/how-it-works';
@@ -37,6 +38,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     Bm25Panel,
     ChatPanel,
     ChunkingPanel,
+    CitationsPanel,
     DatasetPanel,
     EmbeddingsPanel,
     HowItWorks,
@@ -99,6 +101,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
       <lab-thinking-panel class="panel wide" />
       <lab-image-panel class="panel wide" />
       <lab-pdf-panel class="panel wide" />
+      <lab-citations-panel class="panel wide" />
     </main>
   `,
   styles: `

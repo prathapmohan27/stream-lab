@@ -82,10 +82,20 @@ export interface WebSearchResult {
 
 /** A passage of a search result that backs a text block. */
 export interface Citation {
+  /** web_search_result_location, or for documents page_location or char_location. */
   type: string;
   url?: string;
   title?: string | null;
   cited_text?: string;
+  /** Which document of the request, counted from 0. */
+  document_index?: number;
+  document_title?: string | null;
+  /** A PDF's pages, from 1; the end is exclusive (page 4 alone is 4 to 5). */
+  start_page_number?: number;
+  end_page_number?: number;
+  /** A plain-text document's characters, from 0; the end is exclusive. */
+  start_char_index?: number;
+  end_char_index?: number;
 }
 
 /** Tools Anthropic defines, which the backend adds by name. */

@@ -8,11 +8,17 @@ import { readAsDataUrl } from './images';
 
 export type DocumentSource =
   | { type: 'base64'; media_type: 'application/pdf'; data: string }
-  | { type: 'url'; url: string };
+  | { type: 'url'; url: string }
+  /** Plain text: citations then point at character positions, not pages. */
+  | { type: 'text'; media_type: 'text/plain'; data: string };
 
 export interface DocumentBlock {
   type: 'document';
   source: DocumentSource;
+  /** A name for the document, which citations repeat as document_title. */
+  title?: string;
+  /** With enabled, Claude's answer says which passage backs each claim. */
+  citations?: { enabled: boolean };
 }
 
 /**
