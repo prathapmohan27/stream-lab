@@ -240,6 +240,22 @@ describe('ClaudeService tools', () => {
     await service.createMessage([{ role: 'user', content: 'Hi' }], []);
     expect(create.mock.calls[0][0].tools).toBeUndefined();
   });
+
+  it('turns on extended thinking with max_tokens 1,000 above the budget', async () => {
+    create.mockResolvedValueOnce(reply('Hi'));
+    await service.createMessage([{ role: 'user', content: 'Hi' }], [], undefined, {}, { budget_tokens: 2048 });
+    expect(create.mock.calls[0][0]).toMatchObject({
+      thinking: { type: 'enabled', budget_tokens: 2048 },
+      max_tokens: 3048,
+    });
+  });
+
+  it('leaves thinking out when it is not asked for', async () => {
+    create.mockResolvedValueOnce(reply('Hi'));
+    await service.createMessage([{ role: 'user', content: 'Hi' }], []);
+    expect(create.mock.calls[0][0].thinking).toBeUndefined();
+    expect(create.mock.calls[0][0].max_tokens).toBe(1000);
+  });
 });
 
 /**
@@ -357,6 +373,63 @@ describe('ClaudeService tool streaming', () => {
     });
     expect(events.some((e) => e.type === 'done')).toBe(false);
     expect(fake.abort).toHaveBeenCalled();
+  });
+
+  it('streams thinking, its signature and redacted thinking, then the usage', async () => {
+    const content = [
+      { type: 'thinking', thinking: 'Base case first.', signature: 'sig' },
+      { type: 'redacted_thinking', data: 'ENCRYPTED' },
+      { type: 'text', text: 'Recursion is...' },
+    ];
+    stream.mockReturnValue({
+      abort: vi.fn(),
+      finalMessage: async () => ({
+        stop_reason: 'end_turn',
+        content,
+        usage: { input_tokens: 10, output_tokens: 300, output_tokens_details: { thinking_tokens: 250 } },
+      }),
+      async *[Symbol.asyncIterator]() {
+        yield { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } };
+        yield { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Base case first.' } };
+        yield { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } };
+        yield { type: 'content_block_stop', index: 0 };
+        yield { type: 'content_block_start', index: 1, content_block: { type: 'redacted_thinking', data: 'ENCRYPTED' } };
+        yield { type: 'content_block_stop', index: 1 };
+      },
+    });
+
+    const events = await collectEvents(
+      service.createMessageStream(messages, [], false, undefined, {}, { budget_tokens: 5000 }),
+    );
+
+    expect(stream.mock.calls[0][0]).toMatchObject({
+      thinking: { type: 'enabled', budget_tokens: 5000 },
+      max_tokens: 6000,
+    });
+    expect(events.map(({ t: _t, ...rest }) => rest)).toEqual([
+      { type: 'block_start', index: 0, block: 'thinking' },
+      { type: 'thinking', index: 0, thinking: 'Base case first.' },
+      { type: 'signature', index: 0, signature: 'sig' },
+      { type: 'block_stop', index: 0 },
+      { type: 'block_start', index: 1, block: 'redacted_thinking', data: 'ENCRYPTED' },
+      { type: 'block_stop', index: 1 },
+      {
+        type: 'done',
+        stop_reason: 'end_turn',
+        content,
+        usage: { input_tokens: 10, output_tokens: 300, thinking_tokens: 250 },
+      },
+    ]);
+  });
+
+  it('keeps max_tokens at 4,000 for a small thinking budget, and leaves thinking out without one', async () => {
+    stream.mockReturnValue(fakeToolStream(['{}']));
+    await collectEvents(service.createMessageStream(messages, [schema], false, undefined, {}, { budget_tokens: 1024 }));
+    expect(stream.mock.calls[0][0].max_tokens).toBe(4000);
+
+    stream.mockReturnValue(fakeToolStream(['{}']));
+    await collectEvents(service.createMessageStream(messages, [schema], false));
+    expect(stream.mock.calls[1][0].thinking).toBeUndefined();
   });
 
   it('reports other failures as errors that are not about JSON', async () => {

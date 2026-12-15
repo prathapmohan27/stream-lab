@@ -22,6 +22,18 @@ export type ContentBlock =
       citations?: Citation[] | null;
     }
   | {
+      /** Claude's reasoning before it answers, with extended thinking on. */
+      type: 'thinking';
+      thinking: string;
+      /** Proves Claude wrote this thinking: send the block back unchanged. */
+      signature: string;
+    }
+  | {
+      /** Thinking the safety systems flagged: encrypted, with no readable text. */
+      type: 'redacted_thinking';
+      data: string;
+    }
+  | {
       type: 'tool_use';
       /** Tracks this call: the tool's result is sent back under the same id. */
       id: string;
@@ -99,6 +111,20 @@ export interface MessageResponse {
   content: ContentBlock[];
   /** 'tool_use' when Claude stopped to wait for a tool's result. */
   stop_reason: string | null;
+  /** Sent by the streamed endpoint. */
+  usage?: Usage;
+}
+
+/** What a reply cost. `thinking_tokens` is the part of output_tokens spent reasoning. */
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  thinking_tokens?: number;
+}
+
+/** Extended thinking: Claude may spend up to budget_tokens (at least 1,024) reasoning. */
+export interface ThinkingOptions {
+  budget_tokens: number;
 }
 
 /**
@@ -106,9 +132,14 @@ export interface MessageResponse {
  * server started the request, so the timing isn't blurred by the network.
  */
 export type ToolStreamEvent =
-  | { type: 'block_start'; t: number; index: number; block: 'text' }
+  | { type: 'block_start'; t: number; index: number; block: 'text' | 'thinking' }
   | { type: 'block_start'; t: number; index: number; block: 'tool_use'; id: string; name: string }
+  /** Encrypted thinking arrives whole, in its start event. */
+  | { type: 'block_start'; t: number; index: number; block: 'redacted_thinking'; data: string }
   | { type: 'text'; t: number; index: number; text: string }
+  | { type: 'thinking'; t: number; index: number; thinking: string }
+  /** The thinking block's signature, sent just before the block stops. */
+  | { type: 'signature'; t: number; index: number; signature: string }
   | {
       type: 'input_json';
       t: number;
@@ -224,7 +255,8 @@ export class ClaudeApi {
   /**
    * POST /claude/messages/stream: createMessage, streamed. Calls `onEvent`
    * for each event as it arrives and resolves with the whole reply, like
-   * createMessage. With `eager`, every tool gets eager_input_streaming.
+   * createMessage. With `eager`, every tool gets eager_input_streaming;
+   * `thinking` turns on extended thinking.
    * Rejects with ToolStreamError when the stream reports an error, and when
    * it is stopped or cut off before the reply is complete.
    */
@@ -234,6 +266,7 @@ export class ClaudeApi {
     eager: boolean,
     onEvent: (event: ToolStreamEvent) => void,
     signal: AbortSignal,
+    thinking?: ThinkingOptions,
   ): Promise<MessageResponse> {
     let buffer = '';
     let response: MessageResponse | undefined;
@@ -242,7 +275,7 @@ export class ClaudeApi {
       if (!line.trim()) return;
       const event = JSON.parse(line) as ToolStreamEvent;
       if (event.type === 'done') {
-        response = { content: event.content, stop_reason: event.stop_reason };
+        response = { content: event.content, stop_reason: event.stop_reason, usage: event.usage };
       } else if (event.type === 'error') {
         failure = new ToolStreamError(event.message, event.invalid_json);
       }
@@ -251,7 +284,7 @@ export class ClaudeApi {
     // A chunk can end mid-line: keep the rest until its newline arrives.
     const end = await this.stream(
       '/claude/messages/stream',
-      { messages, tools, eager },
+      { messages, tools, eager, ...(thinking ? { thinking } : {}) },
       (text) => {
         buffer += text;
         const lines = buffer.split('\n');

@@ -233,6 +233,8 @@ export class ToolStreamingPanel {
     this.updateRound((round) => {
       switch (event.type) {
         case 'block_start':
+          // This panel doesn't turn on thinking, so its replies have no thinking blocks.
+          if (event.block !== 'text' && event.block !== 'tool_use') return round;
           return {
             ...round,
             blocks: [

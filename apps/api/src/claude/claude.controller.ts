@@ -8,7 +8,14 @@ import {
   Post,
 } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
-import { BuiltInTools, ClaudeService, WebSearchOptions } from './claude.service.js';
+import {
+  BuiltInTools,
+  ClaudeService,
+  MAX_THINKING_BUDGET,
+  MIN_THINKING_BUDGET,
+  ThinkingOptions,
+  WebSearchOptions,
+} from './claude.service.js';
 
 class ChatDto {
   messages!: Anthropic.MessageParam[];
@@ -24,6 +31,8 @@ class CreateMessageDto {
   text_editor?: boolean;
   /** Add the web search tool with these options. */
   web_search?: WebSearchOptions;
+  /** Turn on extended thinking with this budget. */
+  thinking?: ThinkingOptions;
 }
 
 class CreateMessageStreamDto extends CreateMessageDto {
@@ -69,7 +78,13 @@ export class ClaudeController {
     if (!Array.isArray(tools)) {
       throw new BadRequestException('tools must be an array');
     }
-    return this.claude.createMessage(body.messages, tools, body.system, builtInTools(body));
+    return this.claude.createMessage(
+      body.messages,
+      tools,
+      body.system,
+      builtInTools(body),
+      thinking(body.thinking),
+    );
   }
 
   /**
@@ -97,6 +112,7 @@ export class ClaudeController {
         body.eager ?? false,
         body.system,
         builtInTools(body),
+        thinking(body.thinking),
       ),
     );
   }
@@ -190,6 +206,24 @@ function webSearch(value: unknown): WebSearchOptions | undefined {
     max_uses: max_uses as number | undefined,
     allowed_domains: allowed_domains as string[] | undefined,
   };
+}
+
+function thinking(value: unknown): ThinkingOptions | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BadRequestException('thinking must be an object');
+  }
+  const { budget_tokens } = value as Record<string, unknown>;
+  if (
+    !Number.isInteger(budget_tokens) ||
+    (budget_tokens as number) < MIN_THINKING_BUDGET ||
+    (budget_tokens as number) > MAX_THINKING_BUDGET
+  ) {
+    throw new BadRequestException(
+      `thinking.budget_tokens must be a whole number from ${MIN_THINKING_BUDGET} to ${MAX_THINKING_BUDGET}`,
+    );
+  }
+  return { budget_tokens: budget_tokens as number };
 }
 
 function stopSequences(body: ChatDto | undefined): string[] | undefined {

@@ -59,6 +59,33 @@ function withBuiltInTools(
   ];
 }
 
+/** The course's extended thinking settings. */
+export interface ThinkingOptions {
+  /** Most tokens Claude may spend reasoning before it answers: at least 1,024. */
+  budget_tokens: number;
+}
+
+export const MIN_THINKING_BUDGET = 1024;
+/** Above this, a request takes long enough that it should be streamed. */
+export const MAX_THINKING_BUDGET = 16000;
+
+/**
+ * Extended thinking as the course turns it on: `type: "enabled"` with a
+ * budget, and max_tokens raised to the budget plus 1,000, since thinking
+ * counts toward max_tokens and the answer needs room too. This is the form
+ * this server's model (Claude Haiku 4.5) takes. Claude 4.7 and later reject
+ * it with a 400 and use `{ type: "adaptive" }` with an effort level instead.
+ */
+export function thinkingParams(thinking: ThinkingOptions): {
+  thinking: Anthropic.Beta.BetaThinkingConfigParam;
+  max_tokens: number;
+} {
+  return {
+    thinking: { type: 'enabled', budget_tokens: thinking.budget_tokens },
+    max_tokens: thinking.budget_tokens + 1000,
+  };
+}
+
 interface Conversation {
   system?: string;
   messages: Anthropic.MessageParam[];
@@ -161,6 +188,7 @@ export class ClaudeService {
     tools: Anthropic.Tool[],
     system?: string,
     builtIn: BuiltInTools = {},
+    thinking?: ThinkingOptions,
   ): Promise<{
     content: Anthropic.Beta.BetaContentBlock[];
     stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
@@ -168,6 +196,7 @@ export class ClaudeService {
     const allTools = withBuiltInTools(tools, builtIn);
     const response = await this.client.beta.messages.create({
       ...this.params(messages, system),
+      ...(thinking ? thinkingParams(thinking) : {}),
       // Left out when empty: the API rejects `tools: []` for nothing.
       tools: allTools.length ? allTools : undefined,
     });
@@ -183,6 +212,7 @@ export class ClaudeService {
    * input_json_delta chunks arrive as they're generated instead of in bursts.
    * The cost is that the input may not be valid JSON, so the SDK's error for
    * that becomes an `invalid_json` event instead of a broken stream.
+   * With `thinking`, Claude's reasoning streams first, as thinking blocks.
    */
   async *createMessageStream(
     messages: Anthropic.MessageParam[],
@@ -190,13 +220,16 @@ export class ClaudeService {
     eager: boolean,
     system?: string,
     builtIn: BuiltInTools = {},
+    thinking?: ThinkingOptions,
   ): AsyncGenerator<ToolStreamEvent> {
     const started = Date.now();
     const t = () => Date.now() - started;
+    const withThinking = thinking ? thinkingParams(thinking) : undefined;
     const stream = this.client.beta.messages.stream({
       ...this.params(messages, system),
-      // Room for long tool inputs, like a whole article.
-      max_tokens: 4000,
+      thinking: withThinking?.thinking,
+      // Room for long tool inputs, like a whole article, and for the thinking budget.
+      max_tokens: Math.max(4000, withThinking?.max_tokens ?? 0),
       // eager_input_streaming is for our own tools: the built-in ones
       // inputs are defined by Anthropic.
       tools: emptyToUndefined(
@@ -216,6 +249,12 @@ export class ClaudeService {
               yield { type: 'block_start', t: t(), index: event.index, block: 'tool_use', id, name };
             } else if (event.content_block.type === 'text') {
               yield { type: 'block_start', t: t(), index: event.index, block: 'text' };
+            } else if (event.content_block.type === 'thinking') {
+              yield { type: 'block_start', t: t(), index: event.index, block: 'thinking' };
+            } else if (event.content_block.type === 'redacted_thinking') {
+              // Arrives whole: there are no deltas for encrypted thinking.
+              const { data } = event.content_block;
+              yield { type: 'block_start', t: t(), index: event.index, block: 'redacted_thinking', data };
             }
             break;
           case 'content_block_delta':
@@ -229,6 +268,11 @@ export class ClaudeService {
                 partial_json: event.delta.partial_json,
                 snapshot: inputSnapshot(stream.currentMessage, event.index),
               };
+            } else if (event.delta.type === 'thinking_delta') {
+              yield { type: 'thinking', t: t(), index: event.index, thinking: event.delta.thinking };
+            } else if (event.delta.type === 'signature_delta') {
+              // Sent once, just before the thinking block stops.
+              yield { type: 'signature', t: t(), index: event.index, signature: event.delta.signature };
             }
             break;
           case 'content_block_stop':
@@ -239,7 +283,13 @@ export class ClaudeService {
       const response = await stream.finalMessage();
       assertNotRefused(response);
       finished = true;
-      yield { type: 'done', t: t(), content: response.content, stop_reason: response.stop_reason };
+      yield {
+        type: 'done',
+        t: t(),
+        content: response.content,
+        stop_reason: response.stop_reason,
+        usage: usageOf(response),
+      };
     } catch (error) {
       // Typed API errors (rate limit, auth, ...) are not bad JSON.
       const invalidJson =
@@ -309,9 +359,19 @@ export class ClaudeService {
 
 /** One line of POST /claude/messages/stream. `t` is ms since the request started. */
 export type ToolStreamEvent =
-  | { type: 'block_start'; t: number; index: number; block: 'text' }
+  | { type: 'block_start'; t: number; index: number; block: 'text' | 'thinking' }
   | { type: 'block_start'; t: number; index: number; block: 'tool_use'; id: string; name: string }
+  | {
+      type: 'block_start';
+      t: number;
+      index: number;
+      block: 'redacted_thinking';
+      /** The encrypted reasoning: opaque, sent back to the API as is. */
+      data: string;
+    }
   | { type: 'text'; t: number; index: number; text: string }
+  | { type: 'thinking'; t: number; index: number; thinking: string }
+  | { type: 'signature'; t: number; index: number; signature: string }
   | {
       type: 'input_json';
       t: number;
@@ -327,8 +387,26 @@ export type ToolStreamEvent =
       t: number;
       content: Anthropic.Beta.BetaContentBlock[];
       stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
+      usage?: Usage;
     }
   | { type: 'error'; t: number; invalid_json: boolean; message: string };
+
+/** What a reply cost. `thinking_tokens` is the part of output_tokens spent reasoning. */
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  thinking_tokens?: number;
+}
+
+function usageOf(response: Anthropic.Beta.BetaMessage): Usage | undefined {
+  const usage = response.usage;
+  if (!usage) return undefined;
+  return {
+    input_tokens: usage.input_tokens,
+    output_tokens: usage.output_tokens,
+    thinking_tokens: usage.output_tokens_details?.thinking_tokens,
+  };
+}
 
 /**
  * The tool input received so far, as the SDK parses it. The stream has
