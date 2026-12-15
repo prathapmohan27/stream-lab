@@ -5,6 +5,7 @@ import {
 } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
+import { DocumentBlock } from './documents';
 import { ImageBlock } from './images';
 import { ToolSchema } from './tool-functions';
 
@@ -24,6 +25,8 @@ export type ContentBlock =
     }
   /** An image in a user message, base64-encoded or as a URL. */
   | ImageBlock
+  /** A PDF in a user message, base64-encoded or as a URL. */
+  | DocumentBlock
   | {
       /** Claude's reasoning before it answers, with extended thinking on. */
       type: 'thinking';

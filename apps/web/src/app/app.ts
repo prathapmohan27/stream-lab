@@ -10,6 +10,7 @@ import { DatasetPanel } from './panels/dataset-panel';
 import { EmbeddingsPanel } from './panels/embeddings-panel';
 import { HowItWorks } from './panels/how-it-works';
 import { ImagePanel } from './panels/image-panel';
+import { PdfPanel } from './panels/pdf-panel';
 import { PromptEngineeringPanel } from './panels/prompt-engineering-panel';
 import { RetrieverPanel } from './panels/retriever-panel';
 import { RagFlowPanel } from './panels/rag-flow-panel';
@@ -40,6 +41,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     EmbeddingsPanel,
     HowItWorks,
     ImagePanel,
+    PdfPanel,
     PromptEngineeringPanel,
     RagFlowPanel,
     RetrieverPanel,
@@ -96,6 +98,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     <main [hidden]="page() !== 'features'">
       <lab-thinking-panel class="panel wide" />
       <lab-image-panel class="panel wide" />
+      <lab-pdf-panel class="panel wide" />
     </main>
   `,
   styles: `

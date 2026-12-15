@@ -1,0 +1,4 @@
+earth.pdf is an excerpt (four pages, saved May 17, 2025) from the Wikipedia article "Earth", by Wikipedia contributors.
+Source: https://en.wikipedia.org/wiki/Earth
+Authors: https://en.wikipedia.org/w/index.php?title=Earth&action=history
+License: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
