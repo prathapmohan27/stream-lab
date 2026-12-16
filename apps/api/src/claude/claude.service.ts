@@ -88,13 +88,21 @@ export function thinkingParams(thinking: ThinkingOptions): {
 
 /**
  * The course's prompt caching: where to put cache breakpoints. A breakpoint
- * caches everything before it, rendered in the order tools, system, messages.
+ * caches everything before it, rendered in the order tools, system, messages,
+ * and a later request reads the cache only if everything up to the
+ * breakpoint is identical. A request can have at most 4; these make 3.
  */
 export interface CacheOptions {
   /** A breakpoint on the last tool: caches every tool definition. */
   tools?: boolean;
   /** A breakpoint on the system prompt: caches the tools and the system prompt. */
   system?: boolean;
+  /**
+   * A breakpoint on the last block of the last message: caches the whole
+   * conversation so far, so the next turn reads it back and pays full price
+   * only for what it adds.
+   */
+  messages?: boolean;
   /** How long an entry lives unused: 5 minutes (the default) or 1 hour, which costs more to write. */
   ttl?: '5m' | '1h';
 }
@@ -104,18 +112,23 @@ function cacheControl(ttl: CacheOptions['ttl']): Anthropic.Beta.BetaCacheControl
 }
 
 /**
- * Adds the cache breakpoints as the course does. The tools get one on the
- * last tool, on a copy, so the caller's definitions are left alone. The
- * system prompt becomes a list with one text block, which carries the
- * breakpoint, since a plain string can't. A breakpoint whose prefix is under
- * the model's minimum (4,096 tokens for Claude Haiku 4.5) caches nothing,
- * and no error says so.
+ * Adds the cache breakpoints as the course does, on copies, so the caller's
+ * tools and messages are left alone. The tools get one on the last tool. The
+ * system prompt and the last message are turned into the long form, a list of
+ * blocks, since a plain string has no field for cache_control. A breakpoint
+ * whose prefix (everything before it, summed) is under the model's minimum
+ * (4,096 tokens for Claude Haiku 4.5) caches nothing, and no error says so.
  */
 export function withCacheBreakpoints(
   tools: Anthropic.Beta.BetaToolUnion[],
   system: string | undefined,
+  messages: Anthropic.MessageParam[],
   cache: CacheOptions,
-): { tools: Anthropic.Beta.BetaToolUnion[]; system?: string | Anthropic.Beta.BetaTextBlockParam[] } {
+): {
+  tools: Anthropic.Beta.BetaToolUnion[];
+  system?: string | Anthropic.Beta.BetaTextBlockParam[];
+  messages: Anthropic.MessageParam[];
+} {
   const control = cacheControl(cache.ttl);
   const last = tools.at(-1);
   return {
@@ -125,7 +138,30 @@ export function withCacheBreakpoints(
         : tools,
     system:
       cache.system && system ? [{ type: 'text', text: system, cache_control: control }] : system,
+    messages: cache.messages ? withMessageBreakpoint(messages, control) : messages,
   };
+}
+
+/**
+ * Puts a breakpoint on the last block of the last message. Thinking blocks
+ * can't carry one, so a message ending in one is left as it is, and so is a
+ * system message.
+ */
+function withMessageBreakpoint(
+  messages: Anthropic.MessageParam[],
+  control: Anthropic.Beta.BetaCacheControlEphemeral,
+): Anthropic.MessageParam[] {
+  const last = messages.at(-1);
+  // A mid-conversation system message has content of its own kind: leave it alone.
+  if (!last || last.role === 'system') return messages;
+  const content: Anthropic.ContentBlockParam[] =
+    typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content;
+  const block = content.at(-1);
+  if (!block || block.type === 'thinking' || block.type === 'redacted_thinking') return messages;
+  return [
+    ...messages.slice(0, -1),
+    { ...last, content: [...content.slice(0, -1), { ...block, cache_control: control } as Anthropic.ContentBlockParam] },
+  ];
 }
 
 interface Conversation {
@@ -238,11 +274,12 @@ export class ClaudeService {
     usage?: Usage;
   }> {
     const params = this.params(messages, system);
-    const cached = withCacheBreakpoints(withBuiltInTools(tools, builtIn), params.system, cache);
+    const cached = withCacheBreakpoints(withBuiltInTools(tools, builtIn), params.system, messages, cache);
     const response = await this.client.beta.messages.create({
       ...params,
       ...(thinking ? thinkingParams(thinking) : {}),
       system: cached.system,
+      messages: cached.messages,
       // Left out when empty: the API rejects `tools: []` for nothing.
       tools: emptyToUndefined(cached.tools),
     });

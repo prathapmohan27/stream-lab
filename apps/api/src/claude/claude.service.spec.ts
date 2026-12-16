@@ -517,11 +517,11 @@ describe('withCacheBreakpoints', () => {
   };
 
   it('changes nothing when no breakpoint is asked for', () => {
-    expect(withCacheBreakpoints([tool], 'Prompt', {})).toEqual({ tools: [tool], system: 'Prompt' });
+    expect(withCacheBreakpoints([tool], 'Prompt', [], {})).toEqual({ tools: [tool], system: 'Prompt', messages: [] });
   });
 
   it('sets a 1-hour TTL when asked', () => {
-    const result = withCacheBreakpoints([tool], 'Prompt', { tools: true, system: true, ttl: '1h' });
+    const result = withCacheBreakpoints([tool], 'Prompt', [], { tools: true, system: true, ttl: '1h' });
     expect(result.tools[0]).toMatchObject({ cache_control: { type: 'ephemeral', ttl: '1h' } });
     expect(result.system).toEqual([
       { type: 'text', text: 'Prompt', cache_control: { type: 'ephemeral', ttl: '1h' } },
@@ -529,9 +529,35 @@ describe('withCacheBreakpoints', () => {
   });
 
   it('skips the breakpoints when there are no tools or system prompt', () => {
-    expect(withCacheBreakpoints([], undefined, { tools: true, system: true })).toEqual({
+    expect(withCacheBreakpoints([], undefined, [], { tools: true, system: true, messages: true })).toEqual({
       tools: [],
       system: undefined,
+      messages: [],
     });
+  });
+
+  it('turns the last message into the long form, with the breakpoint on its last block', () => {
+    const messages = [
+      { role: 'user' as const, content: 'Summarize this' },
+      { role: 'assistant' as const, content: 'A summary.' },
+      { role: 'user' as const, content: 'Focus on bugs' },
+    ];
+    const result = withCacheBreakpoints([], undefined, messages, { messages: true });
+    expect(result.messages).toEqual([
+      messages[0],
+      messages[1],
+      { role: 'user', content: [{ type: 'text', text: 'Focus on bugs', cache_control: { type: 'ephemeral' } }] },
+    ]);
+    // The caller's messages are not changed.
+    expect(messages[2].content).toBe('Focus on bugs');
+  });
+
+  it('puts the breakpoint on the last block of a message with several', () => {
+    const image = { type: 'image' as const, source: { type: 'url' as const, url: 'https://example.com/a.png' } };
+    const text = { type: 'text' as const, text: 'What is this?' };
+    const result = withCacheBreakpoints([], undefined, [{ role: 'user', content: [image, text] }], {
+      messages: true,
+    });
+    expect(result.messages[0].content).toEqual([image, { ...text, cache_control: { type: 'ephemeral' } }]);
   });
 });

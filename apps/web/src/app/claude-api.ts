@@ -145,10 +145,12 @@ export interface Usage {
   cache_read_input_tokens?: number;
 }
 
-/** Prompt caching: breakpoints on the last tool and on the system prompt. */
+/** Prompt caching: breakpoints on the last tool, the system prompt and the last message. */
 export interface CacheOptions {
   tools?: boolean;
   system?: boolean;
+  /** On the last block of the last message: caches the conversation so far. */
+  messages?: boolean;
   /** How long an entry lives unused: 5 minutes (the default) or 1 hour. */
   ttl?: '5m' | '1h';
 }
@@ -265,7 +267,7 @@ export class ClaudeApi {
    * POST /claude/messages: stateless, with tools; resolves with every content
    * block. `builtIn` adds tools Anthropic defines, like the text editor (the
    * server picks the version its model takes) and web search. `cache` puts
-   * cache breakpoints on the last tool and the system prompt.
+   * cache breakpoints on the last tool, the system prompt and the last message.
    */
   createMessage(
     messages: ApiMessage[],

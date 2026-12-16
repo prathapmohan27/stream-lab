@@ -34,7 +34,7 @@ class CreateMessageDto {
   web_search?: WebSearchOptions;
   /** Turn on extended thinking with this budget. */
   thinking?: ThinkingOptions;
-  /** Prompt caching: breakpoints on the last tool and the system prompt. */
+  /** Prompt caching: breakpoints on the last tool, the system prompt and the last message. */
   cache?: CacheOptions;
 }
 
@@ -235,8 +235,8 @@ function cache(value: unknown): CacheOptions | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new BadRequestException('cache must be an object');
   }
-  const { tools, system, ttl } = value as Record<string, unknown>;
-  for (const [name, flag] of [['tools', tools], ['system', system]] as const) {
+  const { tools, system, messages, ttl } = value as Record<string, unknown>;
+  for (const [name, flag] of [['tools', tools], ['system', system], ['messages', messages]] as const) {
     if (flag !== undefined && typeof flag !== 'boolean') {
       throw new BadRequestException(`cache.${name} must be a boolean`);
     }
@@ -244,7 +244,12 @@ function cache(value: unknown): CacheOptions | undefined {
   if (ttl !== undefined && ttl !== '5m' && ttl !== '1h') {
     throw new BadRequestException('cache.ttl must be "5m" or "1h"');
   }
-  return { tools: tools as boolean | undefined, system: system as boolean | undefined, ttl };
+  return {
+    tools: tools as boolean | undefined,
+    system: system as boolean | undefined,
+    messages: messages as boolean | undefined,
+    ttl,
+  };
 }
 
 function stopSequences(body: ChatDto | undefined): string[] | undefined {
