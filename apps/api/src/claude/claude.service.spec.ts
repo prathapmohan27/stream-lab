@@ -295,6 +295,29 @@ describe('ClaudeService tools', () => {
     });
   });
 
+  it('adds code execution with room for its output, and returns the container', async () => {
+    create.mockResolvedValueOnce({
+      ...reply('Churn is driven by support calls.'),
+      container: { id: 'container_1', expires_at: '2026-12-16T13:00:00Z', skills: null },
+    });
+    const result = await service.createMessage([{ role: 'user', content: 'Analyze' }], [], undefined, {
+      codeExecution: {},
+    });
+    const params = create.mock.calls[0][0];
+    expect(params.tools).toEqual([{ type: 'code_execution_20250825', name: 'code_execution' }]);
+    expect(params.max_tokens).toBe(8000);
+    expect(params.container).toBeUndefined();
+    expect(result.container).toEqual({ id: 'container_1', expires_at: '2026-12-16T13:00:00Z' });
+  });
+
+  it('reuses a container to resume after a pause', async () => {
+    create.mockResolvedValueOnce(reply('Done.'));
+    await service.createMessage([{ role: 'user', content: 'Analyze' }], [], undefined, {
+      codeExecution: { container: 'container_1' },
+    });
+    expect(create.mock.calls[0][0].container).toBe('container_1');
+  });
+
   it('leaves thinking out when it is not asked for', async () => {
     create.mockResolvedValueOnce(reply('Hi'));
     await service.createMessage([{ role: 'user', content: 'Hi' }], []);
@@ -559,5 +582,46 @@ describe('withCacheBreakpoints', () => {
       messages: true,
     });
     expect(result.messages[0].content).toEqual([image, { ...text, cache_control: { type: 'ephemeral' } }]);
+  });
+});
+
+describe('ClaudeService files', () => {
+  let service: ClaudeService;
+  let files: Record<string, ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    service = new ClaudeService(new ConfigService({ ANTHROPIC_API_KEY: 'test' }));
+    files = {
+      upload: vi.fn(),
+      list: vi.fn(),
+      retrieveMetadata: vi.fn(),
+      download: vi.fn(),
+      delete: vi.fn(),
+    };
+    (service as any).client = { files };
+  });
+
+  it('uploads the bytes as a file with its name and type', async () => {
+    files.upload.mockResolvedValueOnce({ id: 'file_1' });
+    const metadata = await service.uploadFile('streaming.csv', 'text/csv', Buffer.from('a,b\n1,2\n'));
+    expect(metadata).toEqual({ id: 'file_1' });
+    const { file } = files.upload.mock.calls[0][0];
+    expect(file.name).toBe('streaming.csv');
+    expect(file.type).toBe('text/csv');
+    expect(await file.text()).toBe('a,b\n1,2\n');
+  });
+
+  it('downloads a file with its metadata', async () => {
+    files.retrieveMetadata.mockResolvedValueOnce({ id: 'file_2', filename: 'churn.png', mime_type: 'image/png' });
+    files.download.mockResolvedValueOnce(new Response(new Uint8Array([137, 80, 78, 71])));
+    const { metadata, body } = await service.downloadFile('file_2');
+    expect(metadata.filename).toBe('churn.png');
+    expect([...new Uint8Array(body)]).toEqual([137, 80, 78, 71]);
+  });
+
+  it('lists up to 100 files', async () => {
+    files.list.mockResolvedValueOnce({ data: [{ id: 'file_1' }] });
+    expect(await service.listFiles()).toEqual([{ id: 'file_1' }]);
+    expect(files.list).toHaveBeenCalledWith({ limit: 100 });
   });
 });

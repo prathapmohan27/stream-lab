@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import Anthropic from '@anthropic-ai/sdk';
+import Anthropic, { toFile } from '@anthropic-ai/sdk';
 import { addAssistantMessage, addUserMessage } from './conversation.js';
 
 const MODEL = 'claude-haiku-4-5';
@@ -41,11 +41,37 @@ export function webSearchTool(options: WebSearchOptions): Anthropic.Beta.BetaToo
   };
 }
 
+/**
+ * The course's code execution tool: Claude writes Python and shell commands
+ * and runs them in a sandboxed container on Anthropic's servers, with no
+ * network access, so files go in with container_upload blocks (Files API ids)
+ * and come out as file ids too. code_execution_20250825 is the version the
+ * course uses on this server's model.
+ */
+export const CODE_EXECUTION_TOOL: Anthropic.Beta.BetaToolUnion = {
+  type: 'code_execution_20250825',
+  name: 'code_execution',
+};
+
+/** Code execution's options. */
+export interface CodeExecutionOptions {
+  /**
+   * A container from an earlier reply, to carry on where it stopped: its
+   * files, installed packages and outputs are still there. Needed to resume
+   * after a pause_turn.
+   */
+  container?: string;
+}
+
 /** Tools Anthropic defines, which a request can ask for by name. */
 export interface BuiltInTools {
   textEditor?: boolean;
   webSearch?: WebSearchOptions;
+  codeExecution?: CodeExecutionOptions;
 }
+
+/** Enough room for code execution's code, its output and the analysis after it. */
+const CODE_EXECUTION_MAX_TOKENS = 8000;
 
 /** A request's tools: ours, plus the built-in ones asked for. */
 function withBuiltInTools(
@@ -56,6 +82,7 @@ function withBuiltInTools(
     ...tools,
     ...(builtIn.textEditor ? [textEditorTool(MODEL)] : []),
     ...(builtIn.webSearch ? [webSearchTool(builtIn.webSearch)] : []),
+    ...(builtIn.codeExecution ? [CODE_EXECUTION_TOOL] : []),
   ];
 }
 
@@ -272,19 +299,70 @@ export class ClaudeService {
     content: Anthropic.Beta.BetaContentBlock[];
     stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
     usage?: Usage;
+    /** With code execution: the container it ran in, to reuse in the next request. */
+    container?: { id: string; expires_at: string };
   }> {
     const params = this.params(messages, system);
     const cached = withCacheBreakpoints(withBuiltInTools(tools, builtIn), params.system, messages, cache);
+    const withThinking = thinking ? thinkingParams(thinking) : undefined;
     const response = await this.client.beta.messages.create({
       ...params,
-      ...(thinking ? thinkingParams(thinking) : {}),
+      ...withThinking,
+      max_tokens: Math.max(
+        withThinking?.max_tokens ?? params.max_tokens,
+        builtIn.codeExecution ? CODE_EXECUTION_MAX_TOKENS : 0,
+      ),
+      container: builtIn.codeExecution?.container,
       system: cached.system,
       messages: cached.messages,
       // Left out when empty: the API rejects `tools: []` for nothing.
       tools: emptyToUndefined(cached.tools),
     });
     assertNotRefused(response);
-    return { content: response.content, stop_reason: response.stop_reason, usage: usageOf(response) };
+    return {
+      content: response.content,
+      stop_reason: response.stop_reason,
+      usage: usageOf(response),
+      ...(response.container
+        ? { container: { id: response.container.id, expires_at: response.container.expires_at } }
+        : {}),
+    };
+  }
+
+  /**
+   * The Files API: uploads a file once and returns its metadata, whose id
+   * later requests use in place of the file's bytes, in a document, image or
+   * container_upload block. Files stay until they are deleted.
+   */
+  async uploadFile(filename: string, mediaType: string, data: Buffer): Promise<Anthropic.FileMetadata> {
+    return this.client.files.upload({ file: await toFile(data, filename, { type: mediaType }) });
+  }
+
+  /** The newest files first, up to 100. */
+  async listFiles(): Promise<Anthropic.FileMetadata[]> {
+    const page = await this.client.files.list({ limit: 100 });
+    return page.data;
+  }
+
+  fileMetadata(id: string): Promise<Anthropic.FileMetadata> {
+    return this.client.files.retrieveMetadata(id);
+  }
+
+  /**
+   * A file's bytes. Only files a tool made, like code execution's plots, can
+   * be downloaded; for an uploaded file the API answers 400
+   * (file_not_downloadable).
+   */
+  async downloadFile(id: string): Promise<{ metadata: Anthropic.FileMetadata; body: ArrayBuffer }> {
+    const [metadata, response] = await Promise.all([
+      this.client.files.retrieveMetadata(id),
+      this.client.files.download(id),
+    ]);
+    return { metadata, body: await response.arrayBuffer() };
+  }
+
+  async deleteFile(id: string): Promise<void> {
+    await this.client.files.delete(id);
   }
 
   /**

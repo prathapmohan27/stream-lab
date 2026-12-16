@@ -6,7 +6,7 @@ import {
 import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { DocumentBlock } from './documents';
-import { ImageBlock } from './images';
+import { ImageBlock, readAsDataUrl } from './images';
 import { ToolSchema } from './tool-functions';
 
 /** One turn of the conversation, as the backend stores it. */
@@ -59,6 +59,20 @@ export type ContentBlock =
       tool_use_id: string;
       content: WebSearchResult[] | { type: 'web_search_tool_result_error'; error_code: string };
     }
+  /** A Files API file to copy into code execution's container. */
+  | { type: 'container_upload'; file_id: string }
+  | {
+      /** What a shell command Claude ran in the container printed, or why it failed. */
+      type: 'bash_code_execution_tool_result';
+      tool_use_id: string;
+      content: BashCodeExecutionResult | CodeExecutionError;
+    }
+  | {
+      /** What Claude's file command (view, create, str_replace) in the container did. */
+      type: 'text_editor_code_execution_tool_result';
+      tool_use_id: string;
+      content: TextEditorCodeExecutionResult | CodeExecutionError;
+    }
   | {
       type: 'tool_result';
       /** The id of the tool_use block this answers. */
@@ -68,6 +82,45 @@ export type ContentBlock =
       /** True when the tool failed; content then holds the error message. */
       is_error: boolean;
     };
+
+/** A shell command's result in code execution's container. */
+export interface BashCodeExecutionResult {
+  type: 'bash_code_execution_result';
+  stdout: string;
+  stderr: string;
+  return_code: number;
+  /** Files the command made, like a plot: download them by id with the Files API. */
+  content: { type: 'bash_code_execution_output'; file_id: string }[];
+}
+
+/** A file command's result: a view has the file's content; a create or str_replace says what changed. */
+export interface TextEditorCodeExecutionResult {
+  type:
+    | 'text_editor_code_execution_view_result'
+    | 'text_editor_code_execution_create_result'
+    | 'text_editor_code_execution_str_replace_result';
+  content?: string;
+  is_file_update?: boolean;
+  lines?: string[] | null;
+}
+
+/** A code execution step that failed to run, like `execution_time_exceeded`. */
+export interface CodeExecutionError {
+  type: 'bash_code_execution_tool_result_error' | 'text_editor_code_execution_tool_result_error';
+  error_code: string;
+  error_message?: string | null;
+}
+
+/** A file stored with the Files API. */
+export interface FileMetadata {
+  id: string;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+  /** Only files a tool made, like code execution's plots, can be downloaded. */
+  downloadable?: boolean;
+}
 
 /** One page a web search found. */
 export interface WebSearchResult {
@@ -104,6 +157,8 @@ export interface BuiltInTools {
   textEditor?: boolean;
   /** Web search with these options. */
   webSearch?: { max_uses?: number; allowed_domains?: string[] };
+  /** Code execution; `container` reuses an earlier reply's container, to resume after a pause_turn. */
+  codeExecution?: { container?: string };
 }
 
 /** How a text will be used: a question to search with, or a chunk to search in. */
@@ -129,6 +184,8 @@ export interface MessageResponse {
   stop_reason: string | null;
   /** Sent by the streamed endpoint. */
   usage?: Usage;
+  /** With code execution: the container it ran in. */
+  container?: { id: string; expires_at: string };
 }
 
 /**
@@ -283,6 +340,7 @@ export class ClaudeApi {
         ...(system ? { system } : {}),
         ...(builtIn.textEditor ? { text_editor: true } : {}),
         ...(builtIn.webSearch ? { web_search: builtIn.webSearch } : {}),
+        ...(builtIn.codeExecution ? { code_execution: builtIn.codeExecution } : {}),
         ...(cache ? { cache } : {}),
       }),
     );
@@ -334,6 +392,42 @@ export class ClaudeApi {
     if (end === 'stopped') throw new ToolStreamError('Stopped', false);
     if (!response) throw new ToolStreamError('The stream ended before the reply was complete', false);
     return response;
+  }
+
+  /**
+   * POST /claude/files: uploads a file with the Files API (through the
+   * backend, which holds the key) and resolves with its metadata. The id is
+   * what messages use in place of the file's bytes.
+   */
+  async uploadFile(file: File): Promise<FileMetadata> {
+    const dataUrl = await readAsDataUrl(file);
+    return this.send(
+      this.http.post<FileMetadata>('/claude/files', {
+        filename: file.name,
+        media_type: file.type || 'application/octet-stream',
+        data: dataUrl.slice(dataUrl.indexOf(',') + 1),
+      }),
+    );
+  }
+
+  /** GET /claude/files: the newest files first. */
+  listFiles(): Promise<FileMetadata[]> {
+    return this.send(this.http.get<FileMetadata[]>('/claude/files'));
+  }
+
+  /** GET /claude/files/:id */
+  fileMetadata(id: string): Promise<FileMetadata> {
+    return this.send(this.http.get<FileMetadata>(`/claude/files/${id}`));
+  }
+
+  /** DELETE /claude/files/:id */
+  async deleteFile(id: string): Promise<void> {
+    await this.send(this.http.delete<void>(`/claude/files/${id}`));
+  }
+
+  /** Where the browser can show or save a downloadable file. */
+  fileContentUrl(id: string): string {
+    return `/claude/files/${encodeURIComponent(id)}/content`;
   }
 
   /**

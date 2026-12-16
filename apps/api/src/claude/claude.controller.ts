@@ -32,6 +32,8 @@ class CreateMessageDto {
   text_editor?: boolean;
   /** Add the web search tool with these options. */
   web_search?: WebSearchOptions;
+  /** Add the code execution tool; `container` reuses an earlier reply's container. */
+  code_execution?: { container?: string };
   /** Turn on extended thinking with this budget. */
   thinking?: ThinkingOptions;
   /** Prompt caching: breakpoints on the last tool, the system prompt and the last message. */
@@ -188,7 +190,23 @@ function builtInTools(body: CreateMessageDto): BuiltInTools {
   if (body.text_editor !== undefined && typeof body.text_editor !== 'boolean') {
     throw new BadRequestException('text_editor must be a boolean');
   }
-  return { textEditor: body.text_editor ?? false, webSearch: webSearch(body.web_search) };
+  return {
+    textEditor: body.text_editor ?? false,
+    webSearch: webSearch(body.web_search),
+    codeExecution: codeExecution(body.code_execution),
+  };
+}
+
+function codeExecution(value: unknown): BuiltInTools['codeExecution'] {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BadRequestException('code_execution must be an object');
+  }
+  const { container } = value as Record<string, unknown>;
+  if (container !== undefined && (typeof container !== 'string' || container === '')) {
+    throw new BadRequestException('code_execution.container must be a non-empty string');
+  }
+  return { container: container as string | undefined };
 }
 
 function webSearch(value: unknown): WebSearchOptions | undefined {
