@@ -2,7 +2,13 @@ import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
-import { ClaudeService, textEditorTool, webSearchTool, type ToolStreamEvent } from './claude.service.js';
+import {
+  ClaudeService,
+  textEditorTool,
+  webSearchTool,
+  withCacheBreakpoints,
+  type ToolStreamEvent,
+} from './claude.service.js';
 
 const reply = (text: string) => ({
   stop_reason: 'end_turn',
@@ -256,6 +262,39 @@ describe('ClaudeService tools', () => {
     expect(result.usage).toEqual({ input_tokens: 1550, output_tokens: 4, thinking_tokens: undefined });
   });
 
+  it('puts cache breakpoints on the last tool and the system prompt', async () => {
+    create.mockResolvedValueOnce(reply('Hi'));
+    const other = { ...schema, name: 'set_reminder' };
+    const tools = [other, schema];
+    await service.createMessage([{ role: 'user', content: 'Hi' }], tools, 'Long prompt', {}, undefined, {
+      tools: true,
+      system: true,
+    });
+    const params = create.mock.calls[0][0];
+    expect(params.tools).toEqual([other, { ...schema, cache_control: { type: 'ephemeral' } }]);
+    expect(params.system).toEqual([
+      { type: 'text', text: 'Long prompt', cache_control: { type: 'ephemeral' } },
+    ]);
+    // The caller's tool definitions are not changed.
+    expect(tools[1]).toEqual(schema);
+  });
+
+  it('returns the cache writes and reads with the usage', async () => {
+    create.mockResolvedValueOnce({
+      ...reply('Hi'),
+      usage: { input_tokens: 12, output_tokens: 4, cache_creation_input_tokens: 0, cache_read_input_tokens: 5000 },
+    });
+    const result = await service.createMessage([{ role: 'user', content: 'Hi' }], [], 'Long prompt', {}, undefined, {
+      system: true,
+    });
+    expect(result.usage).toEqual({
+      input_tokens: 12,
+      output_tokens: 4,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 5000,
+    });
+  });
+
   it('leaves thinking out when it is not asked for', async () => {
     create.mockResolvedValueOnce(reply('Hi'));
     await service.createMessage([{ role: 'user', content: 'Hi' }], []);
@@ -466,6 +505,33 @@ describe('webSearchTool', () => {
     expect(webSearchTool({ allowed_domains: [] })).toEqual({
       type: 'web_search_20250305',
       name: 'web_search',
+    });
+  });
+});
+
+describe('withCacheBreakpoints', () => {
+  const tool = {
+    name: 't',
+    description: 'A tool.',
+    input_schema: { type: 'object' as const, properties: {} },
+  };
+
+  it('changes nothing when no breakpoint is asked for', () => {
+    expect(withCacheBreakpoints([tool], 'Prompt', {})).toEqual({ tools: [tool], system: 'Prompt' });
+  });
+
+  it('sets a 1-hour TTL when asked', () => {
+    const result = withCacheBreakpoints([tool], 'Prompt', { tools: true, system: true, ttl: '1h' });
+    expect(result.tools[0]).toMatchObject({ cache_control: { type: 'ephemeral', ttl: '1h' } });
+    expect(result.system).toEqual([
+      { type: 'text', text: 'Prompt', cache_control: { type: 'ephemeral', ttl: '1h' } },
+    ]);
+  });
+
+  it('skips the breakpoints when there are no tools or system prompt', () => {
+    expect(withCacheBreakpoints([], undefined, { tools: true, system: true })).toEqual({
+      tools: [],
+      system: undefined,
     });
   });
 });

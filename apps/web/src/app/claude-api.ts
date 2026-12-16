@@ -131,11 +131,26 @@ export interface MessageResponse {
   usage?: Usage;
 }
 
-/** What a reply cost. `thinking_tokens` is the part of output_tokens spent reasoning. */
+/**
+ * What a reply cost. `thinking_tokens` is the part of output_tokens spent
+ * reasoning. With prompt caching, input_tokens counts only what came after
+ * the last cache breakpoint; the rest was written to the cache
+ * (cache_creation_input_tokens) or read from it (cache_read_input_tokens).
+ */
 export interface Usage {
   input_tokens: number;
   output_tokens: number;
   thinking_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+}
+
+/** Prompt caching: breakpoints on the last tool and on the system prompt. */
+export interface CacheOptions {
+  tools?: boolean;
+  system?: boolean;
+  /** How long an entry lives unused: 5 minutes (the default) or 1 hour. */
+  ttl?: '5m' | '1h';
 }
 
 /** Extended thinking: Claude may spend up to budget_tokens (at least 1,024) reasoning. */
@@ -249,13 +264,15 @@ export class ClaudeApi {
   /**
    * POST /claude/messages: stateless, with tools; resolves with every content
    * block. `builtIn` adds tools Anthropic defines, like the text editor (the
-   * server picks the version its model takes) and web search.
+   * server picks the version its model takes) and web search. `cache` puts
+   * cache breakpoints on the last tool and the system prompt.
    */
   createMessage(
     messages: ApiMessage[],
     tools: ToolSchema[],
     system?: string,
     builtIn: BuiltInTools = {},
+    cache?: CacheOptions,
   ): Promise<MessageResponse> {
     return this.send(
       this.http.post<MessageResponse>('/claude/messages', {
@@ -264,6 +281,7 @@ export class ClaudeApi {
         ...(system ? { system } : {}),
         ...(builtIn.textEditor ? { text_editor: true } : {}),
         ...(builtIn.webSearch ? { web_search: builtIn.webSearch } : {}),
+        ...(cache ? { cache } : {}),
       }),
     );
   }

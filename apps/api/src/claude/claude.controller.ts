@@ -10,6 +10,7 @@ import {
 import Anthropic from '@anthropic-ai/sdk';
 import {
   BuiltInTools,
+  CacheOptions,
   ClaudeService,
   MAX_THINKING_BUDGET,
   MIN_THINKING_BUDGET,
@@ -33,6 +34,8 @@ class CreateMessageDto {
   web_search?: WebSearchOptions;
   /** Turn on extended thinking with this budget. */
   thinking?: ThinkingOptions;
+  /** Prompt caching: breakpoints on the last tool and the system prompt. */
+  cache?: CacheOptions;
 }
 
 class CreateMessageStreamDto extends CreateMessageDto {
@@ -84,6 +87,7 @@ export class ClaudeController {
       body.system,
       builtInTools(body),
       thinking(body.thinking),
+      cache(body.cache),
     );
   }
 
@@ -224,6 +228,23 @@ function thinking(value: unknown): ThinkingOptions | undefined {
     );
   }
   return { budget_tokens: budget_tokens as number };
+}
+
+function cache(value: unknown): CacheOptions | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BadRequestException('cache must be an object');
+  }
+  const { tools, system, ttl } = value as Record<string, unknown>;
+  for (const [name, flag] of [['tools', tools], ['system', system]] as const) {
+    if (flag !== undefined && typeof flag !== 'boolean') {
+      throw new BadRequestException(`cache.${name} must be a boolean`);
+    }
+  }
+  if (ttl !== undefined && ttl !== '5m' && ttl !== '1h') {
+    throw new BadRequestException('cache.ttl must be "5m" or "1h"');
+  }
+  return { tools: tools as boolean | undefined, system: system as boolean | undefined, ttl };
 }
 
 function stopSequences(body: ChatDto | undefined): string[] | undefined {

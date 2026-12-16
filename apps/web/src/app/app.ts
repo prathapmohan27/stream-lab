@@ -12,6 +12,7 @@ import { EmbeddingsPanel } from './panels/embeddings-panel';
 import { HowItWorks } from './panels/how-it-works';
 import { ImagePanel } from './panels/image-panel';
 import { PdfPanel } from './panels/pdf-panel';
+import { PromptCachingPanel } from './panels/prompt-caching-panel';
 import { PromptEngineeringPanel } from './panels/prompt-engineering-panel';
 import { RetrieverPanel } from './panels/retriever-panel';
 import { RagFlowPanel } from './panels/rag-flow-panel';
@@ -44,6 +45,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
     HowItWorks,
     ImagePanel,
     PdfPanel,
+    PromptCachingPanel,
     PromptEngineeringPanel,
     RagFlowPanel,
     RetrieverPanel,
@@ -102,6 +104,7 @@ import { ToolStreamingPanel } from './panels/tool-streaming-panel';
       <lab-image-panel class="panel wide" />
       <lab-pdf-panel class="panel wide" />
       <lab-citations-panel class="panel wide" />
+      <lab-prompt-caching-panel class="panel wide" />
     </main>
   `,
   styles: `

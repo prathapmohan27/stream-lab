@@ -86,6 +86,48 @@ export function thinkingParams(thinking: ThinkingOptions): {
   };
 }
 
+/**
+ * The course's prompt caching: where to put cache breakpoints. A breakpoint
+ * caches everything before it, rendered in the order tools, system, messages.
+ */
+export interface CacheOptions {
+  /** A breakpoint on the last tool: caches every tool definition. */
+  tools?: boolean;
+  /** A breakpoint on the system prompt: caches the tools and the system prompt. */
+  system?: boolean;
+  /** How long an entry lives unused: 5 minutes (the default) or 1 hour, which costs more to write. */
+  ttl?: '5m' | '1h';
+}
+
+function cacheControl(ttl: CacheOptions['ttl']): Anthropic.Beta.BetaCacheControlEphemeral {
+  return ttl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
+}
+
+/**
+ * Adds the cache breakpoints as the course does. The tools get one on the
+ * last tool, on a copy, so the caller's definitions are left alone. The
+ * system prompt becomes a list with one text block, which carries the
+ * breakpoint, since a plain string can't. A breakpoint whose prefix is under
+ * the model's minimum (4,096 tokens for Claude Haiku 4.5) caches nothing,
+ * and no error says so.
+ */
+export function withCacheBreakpoints(
+  tools: Anthropic.Beta.BetaToolUnion[],
+  system: string | undefined,
+  cache: CacheOptions,
+): { tools: Anthropic.Beta.BetaToolUnion[]; system?: string | Anthropic.Beta.BetaTextBlockParam[] } {
+  const control = cacheControl(cache.ttl);
+  const last = tools.at(-1);
+  return {
+    tools:
+      cache.tools && last
+        ? [...tools.slice(0, -1), { ...last, cache_control: control } as Anthropic.Beta.BetaToolUnion]
+        : tools,
+    system:
+      cache.system && system ? [{ type: 'text', text: system, cache_control: control }] : system,
+  };
+}
+
 interface Conversation {
   system?: string;
   messages: Anthropic.MessageParam[];
@@ -189,17 +231,20 @@ export class ClaudeService {
     system?: string,
     builtIn: BuiltInTools = {},
     thinking?: ThinkingOptions,
+    cache: CacheOptions = {},
   ): Promise<{
     content: Anthropic.Beta.BetaContentBlock[];
     stop_reason: Anthropic.Beta.BetaMessage['stop_reason'];
     usage?: Usage;
   }> {
-    const allTools = withBuiltInTools(tools, builtIn);
+    const params = this.params(messages, system);
+    const cached = withCacheBreakpoints(withBuiltInTools(tools, builtIn), params.system, cache);
     const response = await this.client.beta.messages.create({
-      ...this.params(messages, system),
+      ...params,
       ...(thinking ? thinkingParams(thinking) : {}),
+      system: cached.system,
       // Left out when empty: the API rejects `tools: []` for nothing.
-      tools: allTools.length ? allTools : undefined,
+      tools: emptyToUndefined(cached.tools),
     });
     assertNotRefused(response);
     return { content: response.content, stop_reason: response.stop_reason, usage: usageOf(response) };
@@ -392,11 +437,19 @@ export type ToolStreamEvent =
     }
   | { type: 'error'; t: number; invalid_json: boolean; message: string };
 
-/** What a reply cost. `thinking_tokens` is the part of output_tokens spent reasoning. */
+/**
+ * What a reply cost. `thinking_tokens` is the part of output_tokens spent
+ * reasoning. With prompt caching, input_tokens counts only what came after
+ * the last breakpoint; cache_creation_input_tokens were written to the cache
+ * (at 1.25x the input price, 2x for a 1-hour entry) and
+ * cache_read_input_tokens read from it (at 0.1x).
+ */
 export interface Usage {
   input_tokens: number;
   output_tokens: number;
   thinking_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
 }
 
 function usageOf(response: Anthropic.Beta.BetaMessage): Usage | undefined {
@@ -406,6 +459,8 @@ function usageOf(response: Anthropic.Beta.BetaMessage): Usage | undefined {
     input_tokens: usage.input_tokens,
     output_tokens: usage.output_tokens,
     thinking_tokens: usage.output_tokens_details?.thinking_tokens,
+    cache_creation_input_tokens: usage.cache_creation_input_tokens ?? undefined,
+    cache_read_input_tokens: usage.cache_read_input_tokens ?? undefined,
   };
 }
 
